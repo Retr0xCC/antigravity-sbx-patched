@@ -35,13 +35,18 @@ strip_token() {
 SEARXNG_MCP_URL="$(strip_quotes "${SEARXNG_MCP_URL:-http://host.docker.internal:3000/mcp}")"
 CRAWL4AI_URL="$(strip_quotes "${CRAWL4AI_URL:-http://host.docker.internal:11235}")"
 CRAWL4AI_URL="${CRAWL4AI_URL%/}"
-TOKEN="$(strip_token "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
-# SBX uses this sentinel for both proxy-managed injection and "no token configured".
-# Never persist it as a real token in the agent configs.
+RAW_TOKEN="$(strip_token "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
+TOKEN="$RAW_TOKEN"
+# SBX uses this sentinel for proxy-managed injection. The bridge must forward it
+# so the proxy can replace it with the real credential.
 case "${TOKEN}" in proxy-managed) TOKEN="" ;; esac
+CONFIG_TOKEN="$RAW_TOKEN"
+if [ -z "$CONFIG_TOKEN" ] && [ "${SBX_CRED_CRAWL4AI_MODE:-none}" != "none" ]; then
+    CONFIG_TOKEN="proxy-managed"
+fi
 
 if [ "${SBX_CRED_CRAWL4AI_MODE:-none}" != "none" ]; then
-    log "token: proxy-managed by SBX credential binding (env token is not used)"
+    log "token: proxy-managed by SBX credential binding (proxy injects the real value)"
 elif [ -n "${TOKEN}" ]; then
     log "token: configured from environment"
 else
@@ -122,6 +127,11 @@ install_bridge() {
 #!/bin/sh
 set -eu
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+proxy_preload="$HOME/.local/bin/crawl4ai-proxy-fetch.cjs"
+if [ -f "$proxy_preload" ]; then
+  NODE_OPTIONS="--require $proxy_preload${NODE_OPTIONS:+ $NODE_OPTIONS}"
+  export NODE_OPTIONS
+fi
 URL="${CRAWL4AI_URL:-http://host.docker.internal:11235}"
 URL="${URL#\"}" ; URL="${URL%\"}"
 URL="${URL%/}"
@@ -129,7 +139,7 @@ TOKEN="${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}"
 TOKEN="${TOKEN#\"}" ; TOKEN="${TOKEN%\"}"
 set -- "${URL}/mcp/sse" --allow-http --transport sse-only
 case "${TOKEN}" in
-  ""|proxy-managed) ;;
+  "") ;;
   *) set -- "$@" --header "Authorization: Bearer ${TOKEN}" ;;
 esac
 if command -v mcp-remote >/dev/null 2>&1; then
@@ -143,10 +153,41 @@ exit 127
 __CRAWL4AI_BRIDGE__
     chmod 0755 "${HOME}/.local/bin/crawl4ai-mcp-bridge"
 
+    # mcp-remote uses Node's global fetch, which ignores the proxy env vars on
+    # Node 20. Force undici through EnvHttpProxyAgent so SBX can replace the
+    # proxy-managed credential for host.docker.internal.
+    cat > "${HOME}/.local/bin/crawl4ai-proxy-fetch.cjs" <<'__CRAWL4AI_PROXY_FETCH__'
+const candidates = [];
+if (process.env.CRAWL4AI_UNDICI_PATH) candidates.push(process.env.CRAWL4AI_UNDICI_PATH);
+candidates.push(
+  "/usr/lib/node_modules/mcp-remote/node_modules/undici",
+  "/usr/lib/node_modules/undici",
+  "/usr/local/lib/node_modules/mcp-remote/node_modules/undici",
+  "/usr/local/lib/node_modules/undici",
+  "/usr/local/share/npm-global/lib/node_modules/mcp-remote/node_modules/undici",
+  "/usr/local/share/npm-global/lib/node_modules/undici",
+);
+let undici;
+for (const candidate of candidates) {
+  try { undici = require(candidate); break; } catch {}
+}
+if (!undici) {
+  try { undici = require("undici"); } catch {}
+}
+if (undici && undici.EnvHttpProxyAgent &&
+    (process.env.HTTP_PROXY || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.https_proxy)) {
+  const dispatcher = new undici.EnvHttpProxyAgent();
+  undici.setGlobalDispatcher(dispatcher);
+  const baseFetch = undici.fetch;
+  globalThis.fetch = (input, init = {}) => baseFetch(input, { ...init, dispatcher });
+}
+__CRAWL4AI_PROXY_FETCH__
+    chmod 0644 "${HOME}/.local/bin/crawl4ai-proxy-fetch.cjs"
+
     if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
         if ! command -v mcp-remote >/dev/null 2>&1; then
             log "mcp-remote not found; installing it (best effort)"
-            npm install -g --ignore-scripts mcp-remote >/dev/null 2>&1 || \
+            npm install -g --ignore-scripts mcp-remote undici >/dev/null 2>&1 || \
                 warn "mcp-remote install failed; the bridge will fall back to npx -y mcp-remote"
         fi
     else
@@ -160,7 +201,7 @@ register_crawl4ai() {
     command -v jq >/dev/null 2>&1 || { warn "jq is unavailable; skipping crawl4ai registration"; return 1; }
     [ -x "${bridge}" ] || { warn "bridge is missing; skipping crawl4ai registration"; return 1; }
 
-    c4_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${TOKEN}" \
+    c4_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${CONFIG_TOKEN}" \
         '{"CRAWL4AI_URL": $url} + (if $token != "" then {"CRAWL4AI_API_TOKEN": $token} else {} end)')"
 
     frag="$(mktemp)"
@@ -172,7 +213,7 @@ register_crawl4ai() {
     frag="$(mktemp)"
     if [ "${OPENCODE_SCHEMA}" = v2 ]; then
         # Do not write the token to disk; OpenCode resolves {env:...} at startup.
-        oc_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${TOKEN}" \
+        oc_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${CONFIG_TOKEN}" \
             '{"CRAWL4AI_URL": $url} + (if $token != "" then {"CRAWL4AI_API_TOKEN": "{env:CRAWL4AI_API_TOKEN}"} else {} end)')"
         jq -n --arg bridge "${bridge}" --argjson env "${oc_env}" \
             '{mcp:{servers:{crawl4ai:{type:"local",command:[$bridge],environment:$env,protocol:"legacy"}}}}' > "${frag}"
@@ -202,7 +243,7 @@ mkdir -p "$kit_plugin_dir"
 cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 {
   "name": "crawl4ai-searxng",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
 }
 __SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__
