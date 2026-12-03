@@ -105,7 +105,7 @@ docker build -t antigravity-sbx-patched:media -f kits/media-operator/Dockerfile 
 antigravity-sbx-patched/
 ├── templates/                   # Декларативные шаблоны окружений (sbxenv)
 │   ├── sbxenv.yaml              # Базовый шаблон (agent: shell)
-│   ├── sbxenv-opencode.yaml     # Шаблон для OpenCode (agent: opencode)
+│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG (agent: opencode)
 │   ├── sbxenv-math.yaml         # Python, Jupyter, NumPy, SymPy, Pandas
 │   ├── sbxenv-edge.yaml         # Ansible, Go, линтеры
 │   ├── sbxenv-affine.yaml       # Node.js 22 LTS, AFFiNE MCP Server
@@ -179,7 +179,22 @@ sbx run opencode . --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 sbx run opencode . \
   --kit ghcr.io/retr0xcc/math-labs-kit:latest \
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
+
+# OpenCode + локальные SearXNG/Crawl4AI (кит сам ставит Node.js/npm и пишет mcp.servers для v2):
+sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
+  --env-file .env
+
+# Тот же запуск с явным токеном (для одноразовой проверки; не оставляйте токен в истории shell):
+sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
+  -e CRAWL4AI_API_TOKEN=... \
+  -e SEARXNG_MCP_URL=http://host.docker.internal:3000/mcp
+
+# Через обёртку: автоматически выбирает агент opencode и подхватывает ./.env:
+./ci/create-sandbox.sh --agent opencode --kit crawl4ai-searxng /path/to/project --start
 ```
+
+> [!NOTE]
+> Кит определяет схему OpenCode по `opencode --version`: для v2 пишется `mcp.servers.<name>` (`oauth:false` для `searxng`, `protocol:"legacy"` для `crawl4ai`, команда массивом и `{env:CRAWL4AI_API_TOKEN}` вместо литерального токена); для v1 сохраняется прямой `mcp.<name>`. Существующий `mcp-gateway` и прочие ключи не перезаписываются.
 
 ### 2.3. Сетевая политика: доступ в Интернет без локальной сети (Internet-Only Isolation)
 
@@ -217,6 +232,9 @@ sbx run opencode . \
    sbx policy deny network localhost,*.local,*.internal,*.lan,*.home.arpa,host.docker.internal,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,169.254.0.0/16
    ```
 
+> [!NOTE]
+> Миксин `crawl4ai-searxng` не добавляет `"*"` и не удаляет deny-правила. В runtime он разрешает только точные хосты/порты `host.docker.internal:3000`, `host.docker.internal:11235`, `localhost:3000`, `localhost:11235` и `registry.npmjs.org` (для fallback `npx`). Install-фаза временно открывает зеркала Debian/DHI и npm, чтобы установить Node.js/npm и `mcp-remote`; runtime-изоляция при этом не меняется. Для Antigravity используйте `antigravity-local`, для OpenCode/shell — соответствующий агент. Шаблон `templates/sbxenv-opencode.yaml` уже подключает этот кит.
+
 ### 2.4. Кастомные Markdown-промпты китов (`kits/<kit>/prompts/*.md`)
 
 Любой кит может содержать кастомные инструкции в формате `.md` внутри директории `kits/<kit>/prompts/*.md` (например, `kits/crawl4ai-searxng/prompts/mcp-research.md`).
@@ -232,6 +250,56 @@ python3 ./ci/sync_prompts.py
 # Проверка без изменений (используется в CI и ci/build.sh):
 python3 ./ci/sync_prompts.py --check
 ```
+
+### 2.5. Диагностика китов и MCP
+
+Startup-хуки выполняются при каждом старте контейнера, их вывод дописывается в лог:
+
+```bash
+sbx exec <sandbox> cat /var/log/sbx-kit-startup.log
+# Если хук писал вне $HOME — от root:
+sbx exec -u root <sandbox> cat /var/log/sbx-kit-startup.log
+```
+
+Хук `crawl4ai-searxng` идемпотентен и повторяется без `su`/sudo от пользователя песочницы. Диспетчер сам оборачивает команду в `su`, поэтому для повторного запуска готового хука удобнее root:
+
+```bash
+# Повторный запуск сгенерированного startup-хука:
+sbx exec -u root <sandbox> /etc/durable-startup.d/002-startup-crawl4ai-searxng/000-cmd.sh
+
+# Либо ручной helper от пользователя agent (без su):
+sbx cp ./kits/crawl4ai-searxng/setup.sh <sandbox>:/tmp/setup.sh
+sbx exec <sandbox> bash /tmp/setup.sh
+```
+
+Повторные запуски не дублируют записи: JSON-конфиги сливаются идемпотентно, `mcp-gateway` и посторонние ключи сохраняются.
+
+Проверка MCP изнутри песочницы:
+
+```bash
+# OpenCode: после старта/рестарта сервису нужно несколько секунд
+opencode mcp list
+opencode debug config | jq '.mcp'   # resolved v2 config (токены редактируются)
+# В TUI: /mcps
+
+# Прямая проверка связи
+curl -fsS http://host.docker.internal:3000/health
+curl -fsS http://host.docker.internal:11235/health
+curl -fsS http://host.docker.internal:11235/mcp/schema \
+  -H "Authorization: Bearer ${CRAWL4AI_API_TOKEN}"
+```
+
+> [!NOTE]
+> В OpenCode 2.4.x команда `opencode mcp list` может показать `No MCP servers configured` сразу после `opencode service restart` или в первые секунды загрузки, пока фоновый сервис не загрузил конфиг. Подождите несколько секунд и повторите; также помогает `/mcps` в TUI. Если список остаётся пустым, проверьте, что `opencode debug config` содержит `mcp.servers.searxng` и `mcp.servers.crawl4ai`.
+
+**Токен Crawl4AI.** Есть два варианта:
+1. `CRAWL4AI_API_TOKEN` в `.env` (или `-e`/`--env-file`) — простой путь; для OpenCode v2 в конфиг пишется `{env:CRAWL4AI_API_TOKEN}`, литеральный токен остаётся только в окружении.
+2. Host credential binding: кит объявляет опциональный `credential@1` для сервиса `crawl4ai` и инжектирует `Authorization: Bearer ...` на прокси для `host.docker.internal:11235` и `localhost:11235`. При неинтерактивном `sbx run --no-input` SBX печатает note, что binding не создан; запустите `sbx run` интерактивно один раз (или отредактируйте `~/.config/sbx/credentials.yaml`). При инъекции в песочнице виден sentinel `proxy-managed`, и мост намеренно не пересылает его как токен. Если не настроен ни один вариант, Crawl4AI отвечает `401`, `crawl4ai` показывается как failed, а `searxng` и `mcp-gateway` продолжают работать.
+
+**Node.js и bridge.** Install-хук кита ставит Node.js/npm и `mcp-remote`. Если глобальная установка не удалась, `crawl4ai-mcp-bridge` переходит на `npx -y mcp-remote` (домен `registry.npmjs.org` разрешён в runtime).
+
+> [!WARNING]
+> Файлы в домашнем каталоге песочницы (`$HOME`) и в workspace сохраняются между перезапусками, а `/var/log/sbx-kit-startup.log` относится к контейнеру и может быть пересоздан. Не храните токены в workspace и в коммитах: используйте gitignored `.env` через `--env-file` или host credential binding. Повторный запуск hook безопасен.
 
 ---
 
