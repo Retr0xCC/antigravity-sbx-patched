@@ -14,18 +14,39 @@ warn() { printf '[crawl4ai-searxng] warning: %s\n' "$*" >&2; }
 
 strip_quotes() {
     local v="$1"
+    v="$(printf '%s' "$v" | tr -d '\r')"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
     v="${v#\"}" ; v="${v%\"}"
     v="${v#\'}" ; v="${v%\'}"
+    printf '%s' "$v"
+}
+
+strip_token() {
+    local v
+    v="$(strip_quotes "$1")"
+    # Accept a pasted "Bearer <token>" value; the bridge adds the scheme.
+    case "$v" in [Bb]earer\ *) v="${v#* }" ;; esac
+    # sbx --env-file keeps inline comments; drop a trailing " # ...".
+    case "$v" in *[[:space:]]#*) v="${v%%[[:space:]]#*}" ;; esac
     printf '%s' "$v"
 }
 
 SEARXNG_MCP_URL="$(strip_quotes "${SEARXNG_MCP_URL:-http://host.docker.internal:3000/mcp}")"
 CRAWL4AI_URL="$(strip_quotes "${CRAWL4AI_URL:-http://host.docker.internal:11235}")"
 CRAWL4AI_URL="${CRAWL4AI_URL%/}"
-TOKEN="$(strip_quotes "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
+TOKEN="$(strip_token "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
 # SBX uses this sentinel for both proxy-managed injection and "no token configured".
 # Never persist it as a real token in the agent configs.
 case "${TOKEN}" in proxy-managed) TOKEN="" ;; esac
+
+if [ "${SBX_CRED_CRAWL4AI_MODE:-none}" != "none" ]; then
+    log "token: proxy-managed by SBX credential binding (env token is not used)"
+elif [ -n "${TOKEN}" ]; then
+    log "token: configured from environment"
+else
+    warn "token: not configured; Crawl4AI returns 401 unless a host credential binding exists"
+fi
 
 export PATH="${HOME}/.local/bin:${PATH}"
 
@@ -181,7 +202,7 @@ mkdir -p "$kit_plugin_dir"
 cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 {
   "name": "crawl4ai-searxng",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
 }
 __SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__

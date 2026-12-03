@@ -4,7 +4,7 @@ schemaVersion: "3"
 kind: mixin
 displayName: Crawl4AI & SearXNG Local MCP
 description: Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal
-version: "1.1.0"
+version: "1.2.0"
 
 requires:
   - deb/jq
@@ -20,11 +20,29 @@ capabilities:
           - "registry.npmjs.org"
       runtime:
         allow:
+          # Public Internet stays available; local LAN/metadata are denied below.
+          - "*"
+          # Host services used by this kit. SBX deny-wins cannot express a
+          # "host except these ports" rule together with "*", so the host
+          # gateway is reachable; use the MCP gateway or omit "*" for strict
+          # host-port isolation.
           - "host.docker.internal:3000"
           - "host.docker.internal:11235"
           - "localhost:3000"
           - "localhost:11235"
           - "registry.npmjs.org"
+        deny:
+          # Keep LAN, internal DNS, and cloud metadata blocked even with "*".
+          - "*.local"
+          - "*.internal"
+          - "*.lan"
+          - "*.home.arpa"
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.0.0/16"
+          - "169.254.0.0/16"
+          - "fc00::/7"
+          - "fe80::/10"
 
   - type: com.docker.sandbox/credential@1
     optional: true
@@ -73,18 +91,39 @@ capabilities:
 
             strip_quotes() {
               local v="$1"
+              v="$(printf '%s' "$v" | tr -d '\r')"
+              v="${v#"${v%%[![:space:]]*}"}"
+              v="${v%"${v##*[![:space:]]}"}"
               v="${v#\"}" ; v="${v%\"}"
               v="${v#\'}" ; v="${v%\'}"
+              printf '%s' "$v"
+            }
+
+            strip_token() {
+              local v
+              v="$(strip_quotes "$1")"
+              # Accept a pasted "Bearer <token>" value; the bridge adds the scheme.
+              case "$v" in [Bb]earer\ *) v="${v#* }" ;; esac
+              # sbx --env-file keeps inline comments; drop a trailing " # ...".
+              case "$v" in *[[:space:]]#*) v="${v%%[[:space:]]#*}" ;; esac
               printf '%s' "$v"
             }
 
             SEARXNG_MCP_URL="$(strip_quotes "${SEARXNG_MCP_URL:-http://host.docker.internal:3000/mcp}")"
             CRAWL4AI_URL="$(strip_quotes "${CRAWL4AI_URL:-http://host.docker.internal:11235}")"
             CRAWL4AI_URL="${CRAWL4AI_URL%/}"
-            TOKEN="$(strip_quotes "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
+            TOKEN="$(strip_token "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
             # SBX uses this sentinel for both proxy-managed injection and "no token configured".
             # Never persist it as a real token in the agent configs.
             case "${TOKEN}" in proxy-managed) TOKEN="" ;; esac
+
+            if [ "${SBX_CRED_CRAWL4AI_MODE:-none}" != "none" ]; then
+              log "token: proxy-managed by SBX credential binding (env token is not used)"
+            elif [ -n "${TOKEN}" ]; then
+              log "token: configured from environment"
+            else
+              warn "token: not configured; Crawl4AI returns 401 unless a host credential binding exists"
+            fi
 
             export PATH="$HOME/.local/bin:$PATH"
             if ! grep -qs 'export PATH="\$HOME/\.local/bin:\$PATH"' "$HOME/.bashrc" 2>/dev/null; then
@@ -240,7 +279,7 @@ capabilities:
             log "searxng: $SEARXNG_MCP_URL"
             log "crawl4ai: $CRAWL4AI_URL/mcp/sse (bridge: $HOME/.local/bin/crawl4ai-mcp-bridge)"
           user: "1000"
-          env: [SEARXNG_MCP_URL, CRAWL4AI_URL, CRAWL4AI_API_TOKEN, CRAWL4AI_SECRET_TOKEN]
+          env: [SEARXNG_MCP_URL, CRAWL4AI_URL, CRAWL4AI_API_TOKEN, CRAWL4AI_SECRET_TOKEN, SBX_CRED_CRAWL4AI_MODE]
           description: Register local SearXNG and Crawl4AI MCP servers across Antigravity, OpenCode v1/v2, and Claude configurations
 
         # BEGIN GENERATED PROMPTS (managed by ci/sync_prompts.py - do not edit manually)
@@ -252,7 +291,7 @@ capabilities:
             cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
             {
               "name": "crawl4ai-searxng",
-              "version": "1.1.0",
+              "version": "1.2.0",
               "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
             }
             __SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__
