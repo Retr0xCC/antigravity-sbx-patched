@@ -105,7 +105,7 @@ Two launch options are available:
 antigravity-sbx-patched/
 ├── templates/                   # Declarative workspace templates (sbxenv)
 │   ├── sbxenv.yaml              # Base template (agent: shell)
-│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG (agent: opencode)
+│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG + DeepSeek (agent: opencode)
 │   ├── sbxenv-math.yaml         # Python, Jupyter, NumPy, SymPy, Pandas
 │   ├── sbxenv-edge.yaml         # Ansible, Go, linters
 │   ├── sbxenv-affine.yaml       # Node.js 22 LTS, AFFiNE MCP Server
@@ -119,7 +119,8 @@ antigravity-sbx-patched/
     ├── rpi-edge-node/           # Edge automation mixin (kind: mixin, v3)
     ├── affine-mcp/              # AFFiNE MCP server mixin (kind: mixin, v3)
     ├── media-operator/          # Media pipeline & classifier mixin (kind: mixin, v3)
-    └── crawl4ai-searxng/        # Local SearXNG search + Crawl4AI scraping mixin (kind: mixin, v3)
+    ├── crawl4ai-searxng/        # Local SearXNG search + Crawl4AI scraping mixin (kind: mixin, v3)
+    └── deepseek/                # DeepSeek provider for OpenCode (kind: mixin, v3)
 ```
 
 ### 2.1. Declarative Workspace Setup (`sbxenv.yaml`)
@@ -160,7 +161,7 @@ sbx create --name merge "ghcr.io/retr0xcc/antigravity-kit:latest" /path/to/proje
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 
 # Or via ci/create-sandbox.sh (automatically passes ./.env via --env-file
-# and selects antigravity-local when crawl4ai-searxng is attached):
+# and selects opencode for deepseek or antigravity-local for crawl4ai-searxng):
 ./ci/create-sandbox.sh --name deep-research --kit crawl4ai-searxng /path/to/project --start
 
 # Stack multiple kits simultaneously:
@@ -188,6 +189,10 @@ sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
 sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
   -e CRAWL4AI_API_TOKEN=... \
   -e SEARXNG_MCP_URL=http://host.docker.internal:3000/mcp
+
+# OpenCode + DeepSeek provider (key from .env, provider enabled automatically):
+sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest \
+  --env-file .env
 
 # Via the wrapper: selects the opencode agent and picks up ./.env:
 ./ci/create-sandbox.sh --agent opencode --kit crawl4ai-searxng /path/to/project --start
@@ -233,7 +238,10 @@ Docker Sandboxes implements a native **Deny-First Precedence** network model:
    ```
 
 > [!NOTE]
-> The `crawl4ai-searxng` mixin does not add `"*"` and does not remove any deny rule. At runtime it allows only the exact hosts/ports `host.docker.internal:3000`, `host.docker.internal:11235`, `localhost:3000`, `localhost:11235`, and `registry.npmjs.org` (for the `npx` fallback). The install phase temporarily allows Debian/DHI mirrors and npm to install Node.js/npm and `mcp-remote`; runtime isolation is unchanged. Use `antigravity-local` for Antigravity, or the `opencode`/`shell` agent. `templates/sbxenv-opencode.yaml` already attaches this kit.
+> The `crawl4ai-searxng` mixin adds `"*"` to the runtime allow list, so the whole public Internet is reachable, not just a few AI/package hosts. At the same time it adds deny rules for `*.local`, `*.internal`, `*.lan`, `*.home.arpa`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`, so the LAN and cloud metadata stay blocked. Because SBX is deny-wins, `"*"` cannot be combined with a host.docker.internal rule limited to ports 3000/11235; the host gateway is therefore reachable on all ports. Use the MCP gateway or omit `"*"` if strict host-port isolation is required. The install phase still temporarily allows Debian/DHI mirrors and npm to install Node.js/npm and `mcp-remote`.
+
+> [!IMPORTANT]
+> If you previously ran `./ci/init-network.sh` without `--allow-host-services`, its global deny rules may cover `host.docker.internal`/`localhost` and override access to the local MCP servers. Re-run with `./ci/init-network.sh --allow-host-services` or remove those deny rules.
 
 ### 2.4. Custom Kit Markdown Prompts (`kits/<kit>/prompts/*.md`)
 
@@ -295,6 +303,32 @@ curl -fsS http://host.docker.internal:11235/mcp/schema \
 **Crawl4AI token.** Two options:
 1. `CRAWL4AI_API_TOKEN` in `.env` (or `-e`/`--env-file`) — the simple path; for OpenCode v2 the config stores `{env:CRAWL4AI_API_TOKEN}`, so the literal token stays only in the environment.
 2. Host credential binding: the kit declares an optional `credential@1` for service `crawl4ai` and injects `Authorization: Bearer ...` at the proxy for `host.docker.internal:11235` and `localhost:11235`. With non-interactive `sbx run --no-input`, SBX prints a note that no binding authorizes `crawl4ai`; run `sbx run` interactively once (or edit `~/.config/sbx/credentials.yaml`). When injected, the sandbox sees the `proxy-managed` sentinel, and the bridge deliberately does not forward it as a token. If neither option is configured, Crawl4AI answers `401` and `crawl4ai` shows as failed, while `searxng` and `mcp-gateway` keep working.
+
+> [!IMPORTANT]
+> If `sbx secret ls` lists a `crawl4ai` service, the stored binding takes precedence over `CRAWL4AI_API_TOKEN` from `.env`: the proxy replaces the `Authorization` header. The startup log reports the token source as `proxy-managed by SBX credential binding`, `configured from environment`, or `not configured`. To use the env-file key, remove the binding with `sbx secret rm crawl4ai -f` (irreversible) or update it. `.env` values are sanitized for CRLF, whitespace, quotes, a `Bearer ` prefix, and inline comments (`# ...`).
+
+**DeepSeek provider.** The `kits/deepseek` mixin enables OpenCode's built-in provider. Set the key in `.env`:
+
+```bash
+sbx run opencode . \
+  --kit ghcr.io/retr0xcc/deepseek-kit:latest \
+  --env-file .env
+```
+
+```dotenv
+DEEPSEEK_API_KEY=...
+# Optional: default OpenCode model.
+DEEPSEEK_MODEL=deepseek/deepseek-flash
+```
+
+Verify after startup (the OpenCode background service needs a few seconds):
+
+```bash
+opencode auth list | grep -i deepseek
+opencode models | grep '^deepseek/'
+```
+
+The kit writes `providers.deepseek` (v2) or `provider.deepseek` (v1) without a literal key. For interactive key entry it declares an optional `credential@1` for service `deepseek`; a binding takes precedence over `.env` and is removed with `sbx secret rm deepseek -f`. Network: `api.deepseek.com:443` and `*.deepseek.com:443`.
 
 **Node.js and the bridge.** The kit's install hook provides Node.js/npm and `mcp-remote`. If the global install fails, `crawl4ai-mcp-bridge` falls back to `npx -y mcp-remote` (`registry.npmjs.org` is allowed at runtime).
 

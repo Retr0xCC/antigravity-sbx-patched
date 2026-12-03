@@ -105,7 +105,7 @@ docker build -t antigravity-sbx-patched:media -f kits/media-operator/Dockerfile 
 antigravity-sbx-patched/
 ├── templates/                   # Декларативные шаблоны окружений (sbxenv)
 │   ├── sbxenv.yaml              # Базовый шаблон (agent: shell)
-│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG (agent: opencode)
+│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG + DeepSeek (agent: opencode)
 │   ├── sbxenv-math.yaml         # Python, Jupyter, NumPy, SymPy, Pandas
 │   ├── sbxenv-edge.yaml         # Ansible, Go, линтеры
 │   ├── sbxenv-affine.yaml       # Node.js 22 LTS, AFFiNE MCP Server
@@ -119,7 +119,8 @@ antigravity-sbx-patched/
     ├── rpi-edge-node/           # Edge-автоматизация (kind: mixin, v3)
     ├── affine-mcp/              # MCP-сервер AFFiNE (kind: mixin, v3)
     ├── media-operator/          # Медиа-пайплайн и классификатор (kind: mixin, v3)
-    └── crawl4ai-searxng/        # Локальный веб-поиск SearXNG + скрейпинг Crawl4AI (kind: mixin, v3)
+    ├── crawl4ai-searxng/        # Локальный веб-поиск SearXNG + скрейпинг Crawl4AI (kind: mixin, v3)
+    └── deepseek/                # Провайдер DeepSeek для OpenCode (kind: mixin, v3)
 ```
 
 ### 2.1. Использование шаблонов (`sbxenv.yaml`)
@@ -160,7 +161,7 @@ sbx create --name merge "ghcr.io/retr0xcc/antigravity-kit:latest" /path/to/proje
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 
 # Или через обёртку ci/create-sandbox.sh (автоматически подхватывает ./.env через --env-file
-# и сам выбирает antigravity-local при подключении crawl4ai-searxng):
+# и сам выбирает opencode для deepseek или antigravity-local для crawl4ai-searxng):
 ./ci/create-sandbox.sh --name deep-research --kit crawl4ai-searxng /path/to/project --start
 
 # Подключение нескольких наборов одновременно:
@@ -188,6 +189,10 @@ sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
 sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
   -e CRAWL4AI_API_TOKEN=... \
   -e SEARXNG_MCP_URL=http://host.docker.internal:3000/mcp
+
+# OpenCode + DeepSeek provider (ключ из .env, провайдер включается автоматически):
+sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest \
+  --env-file .env
 
 # Через обёртку: автоматически выбирает агент opencode и подхватывает ./.env:
 ./ci/create-sandbox.sh --agent opencode --kit crawl4ai-searxng /path/to/project --start
@@ -233,7 +238,10 @@ sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
    ```
 
 > [!NOTE]
-> Миксин `crawl4ai-searxng` не добавляет `"*"` и не удаляет deny-правила. В runtime он разрешает только точные хосты/порты `host.docker.internal:3000`, `host.docker.internal:11235`, `localhost:3000`, `localhost:11235` и `registry.npmjs.org` (для fallback `npx`). Install-фаза временно открывает зеркала Debian/DHI и npm, чтобы установить Node.js/npm и `mcp-remote`; runtime-изоляция при этом не меняется. Для Antigravity используйте `antigravity-local`, для OpenCode/shell — соответствующий агент. Шаблон `templates/sbxenv-opencode.yaml` уже подключает этот кит.
+> Миксин `crawl4ai-searxng` добавляет `"*"` в runtime allow, поэтому доступен весь публичный интернет, а не только отдельные AI/package-хосты. Одновременно он добавляет deny для `*.local`, `*.internal`, `*.lan`, `*.home.arpa`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), `169.254.0.0/16`, `fc00::/7` и `fe80::/10`: LAN и cloud metadata остаются заблокированными. Из-за семантики SBX «deny wins» нельзя одновременно разрешить `"*"` и оставить `host.docker.internal` только на портах 3000/11235, поэтому host gateway доступен на всех портах. Для строгой изоляции host-портов используйте MCP gateway или уберите `"*"` из политики. Install-фаза по-прежнему временно открывает зеркала Debian/DHI и npm для установки Node.js/npm и `mcp-remote`.
+
+> [!IMPORTANT]
+> Если вы уже применяли глобальную политику `./ci/init-network.sh` без `--allow-host-services`, она может содержать deny для `host.docker.internal`/`localhost` и перекрыть доступ к локальным MCP. В этом случае используйте `./ci/init-network.sh --allow-host-services` или удалите соответствующие deny-правила.
 
 ### 2.4. Кастомные Markdown-промпты китов (`kits/<kit>/prompts/*.md`)
 
@@ -295,6 +303,32 @@ curl -fsS http://host.docker.internal:11235/mcp/schema \
 **Токен Crawl4AI.** Есть два варианта:
 1. `CRAWL4AI_API_TOKEN` в `.env` (или `-e`/`--env-file`) — простой путь; для OpenCode v2 в конфиг пишется `{env:CRAWL4AI_API_TOKEN}`, литеральный токен остаётся только в окружении.
 2. Host credential binding: кит объявляет опциональный `credential@1` для сервиса `crawl4ai` и инжектирует `Authorization: Bearer ...` на прокси для `host.docker.internal:11235` и `localhost:11235`. При неинтерактивном `sbx run --no-input` SBX печатает note, что binding не создан; запустите `sbx run` интерактивно один раз (или отредактируйте `~/.config/sbx/credentials.yaml`). При инъекции в песочнице виден sentinel `proxy-managed`, и мост намеренно не пересылает его как токен. Если не настроен ни один вариант, Crawl4AI отвечает `401`, `crawl4ai` показывается как failed, а `searxng` и `mcp-gateway` продолжают работать.
+
+> [!IMPORTANT]
+> Если `sbx secret ls` показывает сервис `crawl4ai`, сохранённый binding имеет приоритет над `CRAWL4AI_API_TOKEN` из `.env`: прокси подменяет заголовок `Authorization`. Startup-лог пишет источник токена: `proxy-managed by SBX credential binding`, `configured from environment` или `not configured`. Чтобы использовать ключ из env-файла, удалите binding командой `sbx secret rm crawl4ai -f` (необратимо) или обновите его. Значения из `.env` очищаются от CRLF, пробелов, кавычек, префикса `Bearer ` и inline-комментариев (`# ...`).
+
+**DeepSeek provider.** Кит `kits/deepseek` включает встроенный провайдер OpenCode. Достаточно указать ключ в `.env`:
+
+```bash
+sbx run opencode . \
+  --kit ghcr.io/retr0xcc/deepseek-kit:latest \
+  --env-file .env
+```
+
+```dotenv
+DEEPSEEK_API_KEY=...
+# Опционально: модель OpenCode по умолчанию.
+DEEPSEEK_MODEL=deepseek/deepseek-flash
+```
+
+Проверка после старта (фоновому сервису OpenCode нужно несколько секунд):
+
+```bash
+opencode auth list | grep -i deepseek
+opencode models | grep '^deepseek/'
+```
+
+Кит пишет `providers.deepseek` (v2) или `provider.deepseek` (v1) без литерального ключа. Для интерактивного ввода ключа кит объявляет опциональный `credential@1` для сервиса `deepseek`; binding имеет приоритет над `.env` и удаляется через `sbx secret rm deepseek -f`. Сеть: `api.deepseek.com:443` и `*.deepseek.com:443`.
 
 **Node.js и bridge.** Install-хук кита ставит Node.js/npm и `mcp-remote`. Если глобальная установка не удалась, `crawl4ai-mcp-bridge` переходит на `npx -y mcp-remote` (домен `registry.npmjs.org` разрешён в runtime).
 
