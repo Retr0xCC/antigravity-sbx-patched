@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -u
 
 # ========================================================
-# Crawl4AI & SearXNG Local MCP Kit Setup Hook
+# Crawl4AI & SearXNG Local MCP Kit Setup Hook (manual helper)
 # ========================================================
+# The kit's lifecycle install hook ensures Node.js/npm and mcp-remote.
+# This helper is safe to re-run as the sandbox user and never calls sudo/su.
 
 echo "==> [sbx-kit:crawl4ai-searxng] Setting up local SearXNG & Crawl4AI MCP integration..."
+
+log() { printf '[crawl4ai-searxng] %s\n' "$*"; }
+warn() { printf '[crawl4ai-searxng] warning: %s\n' "$*" >&2; }
 
 strip_quotes() {
     local v="$1"
@@ -18,101 +23,156 @@ SEARXNG_MCP_URL="$(strip_quotes "${SEARXNG_MCP_URL:-http://host.docker.internal:
 CRAWL4AI_URL="$(strip_quotes "${CRAWL4AI_URL:-http://host.docker.internal:11235}")"
 CRAWL4AI_URL="${CRAWL4AI_URL%/}"
 TOKEN="$(strip_quotes "${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}")"
+# SBX uses this sentinel for both proxy-managed injection and "no token configured".
+# Never persist it as a real token in the agent configs.
+case "${TOKEN}" in proxy-managed) TOKEN="" ;; esac
 
 export PATH="${HOME}/.local/bin:${PATH}"
 
-if ! command -v mcp-remote >/dev/null 2>&1; then
-    echo "==> Installing mcp-remote bridge via npm..."
-    npm install -g --ignore-scripts mcp-remote
-fi
+OPENCODE_CFG="${HOME}/.config/opencode/opencode.json"
+mkdir -p "$(dirname "${OPENCODE_CFG}")"
+[ -s "${OPENCODE_CFG}" ] || printf '%s\n' '{"$schema":"https://opencode.ai/config.json","mcp":{}}' > "${OPENCODE_CFG}"
 
-mkdir -p "${HOME}/.local/bin"
-BRIDGE_BIN="${HOME}/.local/bin/crawl4ai-mcp-bridge"
-cat > "${BRIDGE_BIN}" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+# OpenCode 2.x stores servers under mcp.servers; 1.x uses direct mcp entries.
+OPENCODE_VERSION=""
+OPENCODE_MAJOR=""
+if command -v opencode >/dev/null 2>&1; then
+    OPENCODE_VERSION="$(opencode --version 2>/dev/null | head -n1 | awk '{print $NF}' | sed 's/^[vV]//')"
+    OPENCODE_MAJOR="${OPENCODE_VERSION%%.*}"
+fi
+case "${OPENCODE_MAJOR}" in
+    ''|*[!0-9]*)
+        if command -v jq >/dev/null 2>&1 && jq -e '.mcp.servers // empty' "${OPENCODE_CFG}" >/dev/null 2>&1; then
+            OPENCODE_MAJOR=2
+        elif command -v jq >/dev/null 2>&1 && jq -e '(.mcp // {}) | type == "object" and (keys | length > 0)' "${OPENCODE_CFG}" >/dev/null 2>&1; then
+            OPENCODE_MAJOR=1
+        else
+            OPENCODE_MAJOR=2
+        fi
+        ;;
+esac
+if [ "${OPENCODE_MAJOR}" -ge 2 ] 2>/dev/null; then
+    OPENCODE_SCHEMA=v2
+else
+    OPENCODE_SCHEMA=v1
+fi
+log "OpenCode config schema: ${OPENCODE_SCHEMA} (version: ${OPENCODE_VERSION:-unknown})"
+
+merge_json() {
+    local cfg="$1" frag="$2"
+    mkdir -p "$(dirname "${cfg}")"
+    [ -s "${cfg}" ] || printf '%s\n' '{}' > "${cfg}"
+    if jq -s '.[0] * .[1]' "${cfg}" "${frag}" > "${cfg}.tmp" 2>/dev/null; then
+        mv "${cfg}.tmp" "${cfg}"
+        return 0
+    fi
+    rm -f "${cfg}.tmp"
+    warn "could not merge ${cfg} (invalid JSON?); leaving it unchanged"
+    return 1
+}
+
+register_searxng() {
+    local frag
+    command -v jq >/dev/null 2>&1 || { warn "jq is unavailable; skipping searxng registration"; return 1; }
+
+    frag="$(mktemp)"
+    jq -n --arg url "${SEARXNG_MCP_URL}" '{mcpServers:{searxng:{url:$url}}}' > "${frag}"
+    merge_json "${HOME}/.gemini/config/mcp_config.json" "${frag}"
+    rm -f "${frag}"
+
+    frag="$(mktemp)"
+    if [ "${OPENCODE_SCHEMA}" = v2 ]; then
+        jq -n --arg url "${SEARXNG_MCP_URL}" '{mcp:{servers:{searxng:{type:"remote",url:$url,oauth:false}}}}' > "${frag}"
+    else
+        jq -n --arg url "${SEARXNG_MCP_URL}" '{mcp:{searxng:{type:"remote",url:$url,enabled:true}}}' > "${frag}"
+    fi
+    merge_json "${OPENCODE_CFG}" "${frag}"
+    rm -f "${frag}"
+
+    frag="$(mktemp)"
+    jq -n --arg url "${SEARXNG_MCP_URL}" '{mcpServers:{searxng:{type:"http",url:$url}}}' > "${frag}"
+    merge_json "${HOME}/.claude.json" "${frag}"
+    rm -f "${frag}"
+}
+
+install_bridge() {
+    mkdir -p "${HOME}/.local/bin"
+    cat > "${HOME}/.local/bin/crawl4ai-mcp-bridge" <<'__CRAWL4AI_BRIDGE__'
+#!/bin/sh
+set -eu
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 URL="${CRAWL4AI_URL:-http://host.docker.internal:11235}"
 URL="${URL#\"}" ; URL="${URL%\"}"
 URL="${URL%/}"
 TOKEN="${CRAWL4AI_API_TOKEN:-${CRAWL4AI_SECRET_TOKEN:-}}"
 TOKEN="${TOKEN#\"}" ; TOKEN="${TOKEN%\"}"
-ARGS=("${URL}/mcp/sse" --allow-http --transport sse-only)
-if [ -n "${TOKEN}" ]; then
-    ARGS+=(--header "Authorization: Bearer ${TOKEN}")
+set -- "${URL}/mcp/sse" --allow-http --transport sse-only
+case "${TOKEN}" in
+  ""|proxy-managed) ;;
+  *) set -- "$@" --header "Authorization: Bearer ${TOKEN}" ;;
+esac
+if command -v mcp-remote >/dev/null 2>&1; then
+  exec mcp-remote "$@"
 fi
-exec mcp-remote "${ARGS[@]}"
-EOF
-chmod 0755 "${BRIDGE_BIN}"
-
-if command -v jq >/dev/null 2>&1; then
-    C4_ENV="$(jq -n --arg c4url "${CRAWL4AI_URL}" --arg token "${TOKEN}" \
-        '{"CRAWL4AI_URL": $c4url} + (if $token != "" then {"CRAWL4AI_API_TOKEN": $token} else {} end)')"
-
-    # 1. Google Antigravity
-    GEMINI_CFG="${HOME}/.gemini/config/mcp_config.json"
-    mkdir -p "$(dirname "${GEMINI_CFG}")"
-    [ -s "${GEMINI_CFG}" ] || echo '{}' > "${GEMINI_CFG}"
-    FRAG_GEMINI="$(mktemp)"
-    jq -n --arg searx_url "${SEARXNG_MCP_URL}" --arg bridge "${BRIDGE_BIN}" --argjson env "${C4_ENV}" '{
-        mcpServers: {
-            searxng: {
-                url: $searx_url
-            },
-            crawl4ai: {
-                command: $bridge,
-                args: [],
-                env: $env
-            }
-        }
-    }' > "${FRAG_GEMINI}"
-    jq -s '.[0] * .[1]' "${GEMINI_CFG}" "${FRAG_GEMINI}" > "${GEMINI_CFG}.tmp" && mv "${GEMINI_CFG}.tmp" "${GEMINI_CFG}"
-    rm -f "${FRAG_GEMINI}"
-
-    # 2. OpenCode
-    OPENCODE_CFG="${HOME}/.config/opencode/opencode.json"
-    mkdir -p "$(dirname "${OPENCODE_CFG}")"
-    [ -s "${OPENCODE_CFG}" ] || echo '{"$schema":"https://opencode.ai/config.json","mcp":{}}' > "${OPENCODE_CFG}"
-    FRAG_OPENCODE="$(mktemp)"
-    jq -n --arg searx_url "${SEARXNG_MCP_URL}" --arg bridge "${BRIDGE_BIN}" --argjson env "${C4_ENV}" '{
-        mcp: {
-            searxng: {
-                type: "remote",
-                url: $searx_url,
-                enabled: true
-            },
-            crawl4ai: {
-                type: "local",
-                command: [$bridge],
-                enabled: true,
-                environment: $env
-            }
-        }
-    }' > "${FRAG_OPENCODE}"
-    jq -s '.[0] * .[1]' "${OPENCODE_CFG}" "${FRAG_OPENCODE}" > "${OPENCODE_CFG}.tmp" && mv "${OPENCODE_CFG}.tmp" "${OPENCODE_CFG}"
-    rm -f "${FRAG_OPENCODE}"
-
-    # 3. Claude Code
-    CLAUDE_CFG="${HOME}/.claude.json"
-    mkdir -p "$(dirname "${CLAUDE_CFG}")"
-    [ -s "${CLAUDE_CFG}" ] || echo '{}' > "${CLAUDE_CFG}"
-    FRAG_CLAUDE="$(mktemp)"
-    jq -n --arg searx_url "${SEARXNG_MCP_URL}" --arg bridge "${BRIDGE_BIN}" --argjson env "${C4_ENV}" '{
-        mcpServers: {
-            searxng: {
-                type: "http",
-                url: $searx_url
-            },
-            crawl4ai: {
-                command: $bridge,
-                args: [],
-                env: $env
-            }
-        }
-    }' > "${FRAG_CLAUDE}"
-    jq -s '.[0] * .[1]' "${CLAUDE_CFG}" "${FRAG_CLAUDE}" > "${CLAUDE_CFG}.tmp" && mv "${CLAUDE_CFG}.tmp" "${CLAUDE_CFG}"
-    rm -f "${FRAG_CLAUDE}"
+if command -v npx >/dev/null 2>&1; then
+  exec npx -y mcp-remote "$@"
 fi
+printf '%s\n' "crawl4ai-mcp-bridge: mcp-remote is unavailable and npx is not installed" >&2
+exit 127
+__CRAWL4AI_BRIDGE__
+    chmod 0755 "${HOME}/.local/bin/crawl4ai-mcp-bridge"
+
+    if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+        if ! command -v mcp-remote >/dev/null 2>&1; then
+            log "mcp-remote not found; installing it (best effort)"
+            npm install -g --ignore-scripts mcp-remote >/dev/null 2>&1 || \
+                warn "mcp-remote install failed; the bridge will fall back to npx -y mcp-remote"
+        fi
+    else
+        warn "Node.js/npm are unavailable; the bridge will fall back to npx, and crawl4ai may be unavailable"
+    fi
+}
+
+register_crawl4ai() {
+    local bridge="${HOME}/.local/bin/crawl4ai-mcp-bridge"
+    local c4_env oc_env frag
+    command -v jq >/dev/null 2>&1 || { warn "jq is unavailable; skipping crawl4ai registration"; return 1; }
+    [ -x "${bridge}" ] || { warn "bridge is missing; skipping crawl4ai registration"; return 1; }
+
+    c4_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${TOKEN}" \
+        '{"CRAWL4AI_URL": $url} + (if $token != "" then {"CRAWL4AI_API_TOKEN": $token} else {} end)')"
+
+    frag="$(mktemp)"
+    jq -n --arg bridge "${bridge}" --argjson env "${c4_env}" \
+        '{mcpServers:{crawl4ai:{command:$bridge,args:[],env:$env}}}' > "${frag}"
+    merge_json "${HOME}/.gemini/config/mcp_config.json" "${frag}"
+    rm -f "${frag}"
+
+    frag="$(mktemp)"
+    if [ "${OPENCODE_SCHEMA}" = v2 ]; then
+        # Do not write the token to disk; OpenCode resolves {env:...} at startup.
+        oc_env="$(jq -n --arg url "${CRAWL4AI_URL}" --arg token "${TOKEN}" \
+            '{"CRAWL4AI_URL": $url} + (if $token != "" then {"CRAWL4AI_API_TOKEN": "{env:CRAWL4AI_API_TOKEN}"} else {} end)')"
+        jq -n --arg bridge "${bridge}" --argjson env "${oc_env}" \
+            '{mcp:{servers:{crawl4ai:{type:"local",command:[$bridge],environment:$env,protocol:"legacy"}}}}' > "${frag}"
+    else
+        jq -n --arg bridge "${bridge}" --argjson env "${c4_env}" \
+            '{mcp:{crawl4ai:{type:"local",command:[$bridge],enabled:true,environment:$env}}}' > "${frag}"
+    fi
+    merge_json "${OPENCODE_CFG}" "${frag}"
+    rm -f "${frag}"
+
+    frag="$(mktemp)"
+    jq -n --arg bridge "${bridge}" --argjson env "${c4_env}" \
+        '{mcpServers:{crawl4ai:{command:$bridge,args:[],env:$env}}}' > "${frag}"
+    merge_json "${HOME}/.claude.json" "${frag}"
+    rm -f "${frag}"
+}
+
+# Register discovery first; the Crawl4AI bridge is best-effort.
+register_searxng || warn "searxng registration failed"
+install_bridge || warn "bridge installation failed"
+register_crawl4ai || warn "crawl4ai registration failed"
 
 # BEGIN GENERATED PROMPTS (managed by ci/sync_prompts.py - do not edit manually)
 kit_plugin_dir="$HOME/.gemini/config/plugins/crawl4ai-searxng"
@@ -121,7 +181,7 @@ mkdir -p "$kit_plugin_dir"
 cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 {
   "name": "crawl4ai-searxng",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
 }
 __SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__
