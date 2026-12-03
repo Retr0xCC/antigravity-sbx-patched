@@ -22,10 +22,10 @@ sandboxOptions:
 # Attached Mixin Kits (OCI images from GHCR or local paths)
 kits:
   - ghcr.io/retr0xcc/affine-mcp-kit:latest
+  - ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
   # - ghcr.io/retr0xcc/math-labs-kit:latest
   # - ghcr.io/retr0xcc/rpi-edge-node-kit:latest
   # - ghcr.io/retr0xcc/media-operator-kit:latest
-  # - ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
 
 # Environment Variables & Provider Keys
 env:
@@ -34,3 +34,9 @@ env:
   ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
   GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
   OPENCODE_API_KEY: "${OPENCODE_API_KEY:-}"
+
+  # Local SearXNG MCP and Crawl4AI (host.docker.internal)
+  # Set CRAWL4AI_API_TOKEN in .env, or use a host credential binding (see kit README).
+  SEARXNG_MCP_URL: "${SEARXNG_MCP_URL:-http://host.docker.internal:3000/mcp}"
+  CRAWL4AI_URL: "${CRAWL4AI_URL:-http://host.docker.internal:11235}"
+  CRAWL4AI_API_TOKEN: "${CRAWL4AI_API_TOKEN:-}"
