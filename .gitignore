@@ -21,5 +21,16 @@ sbxenv.yaml
 !.env.example
 dist/
 
+# Local credentials and private keys (never commit these)
+credentials*.yaml
+credentials*.json
+auth.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
 # Dev Container Antigravity Sandbox (Isolated)
 .devcontainer/
