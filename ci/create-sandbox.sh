@@ -36,13 +36,15 @@ Options:
     --name <name>           Sandbox name (passed to sbx create --name)
     --workspace <path>      Target project workspace path (or pass as positional arg)
     --kit <name|ref>        Attach a mixin kit (repeatable). Short names like
-                            'crawl4ai-searxng', 'affine-mcp', 'math-labs',
-                            'rpi-edge-node', 'media-operator' resolve automatically.
+                            'crawl4ai-searxng', 'deepseek', 'affine-mcp',
+                            'math-labs', 'rpi-edge-node', 'media-operator'
+                            resolve automatically.
     --agent <name>          Agent to launch: antigravity (default), antigravity-local,
                             opencode, or shell. opencode/shell are SBX agents, not kits.
-    --workload <name|ref>   Workload kit or agent name (default: 'antigravity', or
-                            auto-switches to 'antigravity-local' when 'crawl4ai-searxng'
-                            is attached and neither --agent nor --workload is set)
+    --workload <name|ref>   Workload kit or agent name (default: 'antigravity'; with
+                            neither --agent nor --workload it auto-switches to
+                            'opencode' for 'deepseek' or 'antigravity-local' for
+                            'crawl4ai-searxng')
     --local                 Use local ./kits/<name> paths instead of GHCR images
     --published             Use published ${OWNER_REPO}/*-kit:latest images (default)
     --env-file <path>       Path to .env file (default: ${ROOT_DIR}/.env)
@@ -174,14 +176,22 @@ resolve_workload_ref() {
 if [[ -n "${AGENT}" ]]; then
     WORKLOAD="${AGENT}"
 elif [[ -z "${WORKLOAD}" ]]; then
-    # Auto-select antigravity-local when crawl4ai-searxng needs host services.
+    # deepseek is OpenCode-specific; crawl4ai-searxng needs host services.
     WORKLOAD="antigravity"
     for k in ${KITS[@]+"${KITS[@]}"}; do
-        if [[ "${k}" == *"crawl4ai-searxng"* ]]; then
-            WORKLOAD="antigravity-local"
+        if [[ "${k}" == *"deepseek"* ]]; then
+            WORKLOAD="opencode"
             break
         fi
     done
+    if [[ "${WORKLOAD}" == "antigravity" ]]; then
+        for k in ${KITS[@]+"${KITS[@]}"}; do
+            if [[ "${k}" == *"crawl4ai-searxng"* ]]; then
+                WORKLOAD="antigravity-local"
+                break
+            fi
+        done
+    fi
 fi
 
 WORKLOAD_REF="$(resolve_workload_ref "${WORKLOAD}")"

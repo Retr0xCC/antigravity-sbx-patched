@@ -23,6 +23,7 @@ sandboxOptions:
 kits:
   - ghcr.io/retr0xcc/affine-mcp-kit:latest
   - ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
+  - ghcr.io/retr0xcc/deepseek-kit:latest
   # - ghcr.io/retr0xcc/math-labs-kit:latest
   # - ghcr.io/retr0xcc/rpi-edge-node-kit:latest
   # - ghcr.io/retr0xcc/media-operator-kit:latest
@@ -34,6 +35,9 @@ env:
   ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
   GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
   OPENCODE_API_KEY: "${OPENCODE_API_KEY:-}"
+  DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+  # Optional: default OpenCode model for the deepseek kit.
+  DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek/deepseek-flash}"
 
   # Local SearXNG MCP and Crawl4AI (host.docker.internal)
   # Set CRAWL4AI_API_TOKEN in .env, or use a host credential binding (see kit README).

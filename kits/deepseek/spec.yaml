@@ -1,0 +1,114 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
+schemaVersion: "3"
+kind: mixin
+displayName: DeepSeek Provider for OpenCode
+description: Enables OpenCode's DeepSeek provider with DEEPSEEK_API_KEY or an SBX credential binding
+version: "1.0.0"
+
+requires:
+  - deb/jq
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - "api.deepseek.com:443"
+          - "*.deepseek.com:443"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: Optional DeepSeek API key from the host credential store (service "deepseek")
+    config:
+      service: deepseek
+      phase: runtime
+      apiKey:
+        name: DEEPSEEK_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.deepseek.com
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        - command: |
+            set -u
+            log() { printf '[deepseek] %s\n' "$*"; }
+            warn() { printf '[deepseek] warning: %s\n' "$*" >&2; }
+
+            OPENCODE_CFG="$HOME/.config/opencode/opencode.json"
+            mkdir -p "$(dirname "$OPENCODE_CFG")"
+            [ -s "$OPENCODE_CFG" ] || printf '%s\n' '{"$schema":"https://opencode.ai/config.json","mcp":{}}' > "$OPENCODE_CFG"
+
+            # OpenCode 2.x uses providers.*; 1.x uses provider.*.
+            OPENCODE_VERSION=""
+            OPENCODE_MAJOR=""
+            if command -v opencode >/dev/null 2>&1; then
+              OPENCODE_VERSION="$(opencode --version 2>/dev/null | head -n1 | awk '{print $NF}' | sed 's/^[vV]//')"
+              OPENCODE_MAJOR="${OPENCODE_VERSION%%.*}"
+            fi
+            case "${OPENCODE_MAJOR}" in
+              ''|*[!0-9]*)
+                if command -v jq >/dev/null 2>&1 && jq -e '(.providers // {}) | type == "object" and (keys | length > 0)' "$OPENCODE_CFG" >/dev/null 2>&1; then
+                  OPENCODE_MAJOR=2
+                elif command -v jq >/dev/null 2>&1 && jq -e '(.provider // {}) | type == "object" and (keys | length > 0)' "$OPENCODE_CFG" >/dev/null 2>&1; then
+                  OPENCODE_MAJOR=1
+                else
+                  OPENCODE_MAJOR=2
+                fi
+                ;;
+            esac
+            if [ "${OPENCODE_MAJOR}" -ge 2 ] 2>/dev/null; then
+              OPENCODE_SCHEMA=v2
+            else
+              OPENCODE_SCHEMA=v1
+            fi
+
+            merge_json() {
+              local cfg="$1" frag="$2"
+              if jq -s '.[0] * .[1]' "$cfg" "$frag" > "$cfg.tmp" 2>/dev/null; then
+                mv "$cfg.tmp" "$cfg"
+                return 0
+              fi
+              rm -f "$cfg.tmp"
+              warn "could not merge $cfg (invalid JSON?); leaving it unchanged"
+              return 1
+            }
+
+            command -v jq >/dev/null 2>&1 || {
+              warn "jq is unavailable; skipping DeepSeek provider setup"
+              exit 0
+            }
+
+            model="${DEEPSEEK_MODEL:-}"
+            frag="$(mktemp)"
+            if [ "$OPENCODE_SCHEMA" = v2 ]; then
+              # The built-in models.dev provider is enabled by the env key; this
+              # explicit entry also works when OpenCode's catalog is unavailable.
+              jq -n '{providers:{deepseek:{name:"DeepSeek",env:["DEEPSEEK_API_KEY"]}}}' > "$frag"
+            else
+              jq -n '{provider:{deepseek:{name:"DeepSeek",npm:"@ai-sdk/openai-compatible",options:{baseURL:"https://api.deepseek.com",apiKey:"{env:DEEPSEEK_API_KEY}"},models:{"deepseek-chat":{name:"DeepSeek Chat"},"deepseek-reasoner":{name:"DeepSeek Reasoner"}}}}}' > "$frag"
+            fi
+            merge_json "$OPENCODE_CFG" "$frag" || { rm -f "$frag"; exit 0; }
+            rm -f "$frag"
+
+            if [ -n "$model" ]; then
+              jq --arg m "$model" '.model = $m' "$OPENCODE_CFG" > "$OPENCODE_CFG.tmp" 2>/dev/null && \
+                mv "$OPENCODE_CFG.tmp" "$OPENCODE_CFG" || rm -f "$OPENCODE_CFG.tmp"
+              log "default model: $model"
+            fi
+
+            if [ "${SBX_CRED_DEEPSEEK_MODE:-none}" != "none" ]; then
+              log "credential: proxy-managed by SBX binding"
+            elif [ -n "${DEEPSEEK_API_KEY:-}" ] && [ "${DEEPSEEK_API_KEY}" != "proxy-managed" ]; then
+              log "credential: configured from environment"
+            else
+              warn "credential: DEEPSEEK_API_KEY is not configured; requests will fail until it is set"
+            fi
+            log "OpenCode provider installed: deepseek (schema: ${OPENCODE_SCHEMA}, version: ${OPENCODE_VERSION:-unknown})"
+          user: "1000"
+          env: [DEEPSEEK_API_KEY, DEEPSEEK_MODEL, SBX_CRED_DEEPSEEK_MODE]
+          description: Configure OpenCode's DeepSeek provider and report the credential source
