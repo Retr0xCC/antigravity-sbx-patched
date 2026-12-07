@@ -16,8 +16,8 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 # Create dedicated virtualenv if not present
-if [ ! -d "${VENV_PATH}" ]; then
-    uv venv "${VENV_PATH}"
+if [ ! -x "${VENV_PATH}/bin/python" ]; then
+    uv venv --seed "${VENV_PATH}"
 fi
 
 # Install scientific packages

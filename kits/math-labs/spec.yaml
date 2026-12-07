@@ -21,14 +21,20 @@ capabilities:
         - command: |
             set -e
             venv="$HOME/.venv"
-            if [ ! -d "$venv" ]; then
-              uv venv "$venv"
-              "$venv/bin/pip" install jupyterlab numpy scipy matplotlib pandas sympy ipykernel
+            if [ ! -x "$venv/bin/python" ]; then
+              uv venv --seed "$venv"
+            fi
+            if ! "$venv/bin/python" -c "import jupyterlab, notebook, numpy, scipy, matplotlib, pandas, sympy, ipykernel" >/dev/null 2>&1; then
+              uv pip install --python "$venv/bin/python" pip jupyterlab notebook numpy scipy matplotlib pandas sympy ipykernel
+            fi
+            if [ ! -f "$HOME/.local/share/jupyter/kernels/math-labs/kernel.json" ]; then
               "$venv/bin/python" -m ipykernel install --user --name math-labs --display-name "Python (Math Labs)"
-              if [ -w "/etc/sandbox-persistent.sh" ]; then
-                echo "export PATH=\"$venv/bin:\$PATH\"" >> /etc/sandbox-persistent.sh
-                echo "export VIRTUAL_ENV=\"$venv\"" >> /etc/sandbox-persistent.sh
-              fi
+            fi
+            if [ -w "/etc/sandbox-persistent.sh" ] && ! grep -qs "$venv/bin" /etc/sandbox-persistent.sh 2>/dev/null; then
+              echo "export PATH=\"$venv/bin:\$PATH\"" >> /etc/sandbox-persistent.sh
+              echo "export VIRTUAL_ENV=\"$venv\"" >> /etc/sandbox-persistent.sh
+            fi
+            if ! grep -qs "$venv/bin" "$HOME/.bashrc" 2>/dev/null; then
               echo "export PATH=\"$venv/bin:\$PATH\"" >> "$HOME/.bashrc"
               echo "export VIRTUAL_ENV=\"$venv\"" >> "$HOME/.bashrc"
             fi
