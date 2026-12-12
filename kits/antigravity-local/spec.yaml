@@ -27,6 +27,12 @@ capabilities:
 
   - type: com.docker.sandbox/network-policy@1
     config:
+      install:
+        allow:
+          - "deb.debian.org:80"
+          - "security.debian.org:80"
+          - "dhi.io:80"
+          - "registry.npmjs.org"
       runtime:
         allow:
           # Allow outbound public Internet and host services via host.docker.internal.
@@ -91,6 +97,26 @@ capabilities:
 
   - type: com.docker.sandbox/lifecycle@1
     config:
+      install:
+        - command: |
+            set -eu
+            if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends nodejs npm
+            fi
+            mkdir -p /usr/local/share/npm-global/lib /usr/local/share/npm-global/bin
+            if command -v npm >/dev/null 2>&1 && ! command -v chrome-devtools-mcp >/dev/null 2>&1; then
+              NPM_CONFIG_PREFIX=/usr/local/share/npm-global npm install -g --ignore-scripts --cache /root/.npm chrome-devtools-mcp || \
+                echo "warning: chrome-devtools-mcp install failed; startup will fall back to npx" >&2
+            fi
+            chown -R 1000:1000 /usr/local/share/npm-global 2>/dev/null || true
+            agent_home="$(getent passwd 1000 2>/dev/null | cut -d: -f6 || true)"
+            if [ -n "$agent_home" ] && [ -d "$agent_home/.npm" ]; then
+              chown -R 1000:1000 "$agent_home/.npm" 2>/dev/null || true
+            fi
+          user: "0"
+          description: Ensure Node.js, npm-global/lib, and chrome-devtools-mcp for agy /browser
       startup:
         - command: |
             set -e
@@ -151,27 +177,50 @@ capabilities:
             esac
             if ! command -v socat >/dev/null 2>&1; then
               echo "[antigravity-local] warning: socat unavailable, skipping CDP :${cdp_port} bridge" >&2
-              exit 0
+            elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$cdp_port" 2>/dev/null; then
+              proxy_url="${HTTP_PROXY:-${http_proxy:-${HTTPS_PROXY:-${https_proxy:-}}}}"
+              if [ -n "$proxy_url" ]; then
+                proxy_hp="${proxy_url#*://}"
+                proxy_hp="${proxy_hp#*@}"
+                proxy_hp="${proxy_hp%%/*}"
+                proxy_host="${proxy_hp%:*}"
+                proxy_port="${proxy_hp##*:}"
+                [ "$proxy_host" != "$proxy_port" ] || proxy_port=3128
+                target="PROXY:${proxy_host}:host.docker.internal:${cdp_port},proxyport=${proxy_port}"
+              else
+                target="TCP:host.docker.internal:${cdp_port}"
+              fi
+              nohup socat "TCP-LISTEN:${cdp_port},bind=127.0.0.1,fork,reuseaddr" "$target" </dev/null >"/tmp/sbx-cdp-${cdp_port}.log" 2>&1 &
             fi
-            if command -v python3 >/dev/null 2>&1 && python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$cdp_port" 2>/dev/null; then
-              exit 0
+
+            mkdir -p /usr/local/share/npm-global/lib /usr/local/share/npm-global/bin 2>/dev/null || true
+            export PATH="/usr/local/share/npm-global/bin:$HOME/.local/bin:$PATH"
+            if command -v npm >/dev/null 2>&1 && ! command -v chrome-devtools-mcp >/dev/null 2>&1; then
+              npm install -g --ignore-scripts chrome-devtools-mcp >/dev/null 2>&1 || true
             fi
-            proxy_url="${HTTP_PROXY:-${http_proxy:-${HTTPS_PROXY:-${https_proxy:-}}}}"
-            if [ -n "$proxy_url" ]; then
-              proxy_hp="${proxy_url#*://}"
-              proxy_hp="${proxy_hp#*@}"
-              proxy_hp="${proxy_hp%%/*}"
-              proxy_host="${proxy_hp%:*}"
-              proxy_port="${proxy_hp##*:}"
-              [ "$proxy_host" != "$proxy_port" ] || proxy_port=3128
-              target="PROXY:${proxy_host}:host.docker.internal:${cdp_port},proxyport=${proxy_port}"
-            else
-              target="TCP:host.docker.internal:${cdp_port}"
+
+            if command -v jq >/dev/null 2>&1; then
+              cfg="$HOME/.gemini/config/mcp_config.json"
+              mkdir -p "$(dirname "$cfg")"
+              [ -s "$cfg" ] || echo '{}' > "$cfg"
+              frag="$(mktemp)"
+              if command -v chrome-devtools-mcp >/dev/null 2>&1; then
+                jq -n --arg url "http://127.0.0.1:${cdp_port}" \
+                  '{mcpServers:{chrome_devtools:{command:"chrome-devtools-mcp",args:["--browser-url=" + $url],disabled:false}}}' > "$frag"
+              else
+                jq -n --arg url "http://127.0.0.1:${cdp_port}" \
+                  '{mcpServers:{chrome_devtools:{command:"npx",args:["-y","chrome-devtools-mcp@latest","--browser-url=" + $url],disabled:false}}}' > "$frag"
+              fi
+              if jq -s '.[0] * .[1]' "$cfg" "$frag" > "$cfg.tmp" 2>/dev/null; then
+                mv "$cfg.tmp" "$cfg"
+              else
+                rm -f "$cfg.tmp"
+              fi
+              rm -f "$frag"
             fi
-            nohup socat "TCP-LISTEN:${cdp_port},bind=127.0.0.1,fork,reuseaddr" "$target" </dev/null >"/tmp/sbx-cdp-${cdp_port}.log" 2>&1 &
           user: "1000"
           env: [HTTP_PROXY, HTTPS_PROXY, http_proxy, https_proxy, CHROMIUM_CDP_PORT, CHROME_CDP_PORT]
-          description: Bridge sandbox 127.0.0.1:9222 to host.docker.internal:9222 for agy /browser CDP
+          description: Bridge sandbox 127.0.0.1:9222 to host.docker.internal:9222 and register chrome_devtools MCP for agy /browser
 
   - type: com.docker.sandbox/agent-sessions@1
     config:
@@ -213,5 +262,5 @@ capabilities:
 
         Egress is governed by Docker Sandboxes network policy: public Internet (`*`) and host
         services via `host.docker.internal` (including Chromium CDP port `9222` bridged to
-        `127.0.0.1:9222` for `/browser`) are permitted, while local LAN subnets (RFC 1918)
-        and cloud metadata remain blocked.
+        `127.0.0.1:9222` and registered as `chrome_devtools` MCP for `/browser`) are permitted,
+        while local LAN subnets (RFC 1918) and cloud metadata remain blocked.

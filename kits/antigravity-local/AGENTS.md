@@ -15,4 +15,5 @@ Egress is governed by Docker Sandboxes network policy: public Internet (`*`) and
 services via `host.docker.internal` (normalized to `localhost` by the SBX proxy) are
 permitted, while local LAN subnets (RFC 1918) and cloud metadata remain blocked.
 Chromium CDP on the host (`CHROMIUM_CDP_PORT`, default `9222`) is bridged to
-`127.0.0.1:9222` inside the sandbox so `agy` `/browser` can attach to the host browser.
+`127.0.0.1:9222` inside the sandbox and registered as the `chrome_devtools` MCP server
+in `~/.gemini/config/mcp_config.json` so `agy` `/browser` can attach to the host browser.
