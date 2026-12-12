@@ -41,7 +41,7 @@ precedence over `DEEPSEEK_API_KEY` from `.env`; remove it with
 ## Network
 
 The kit allows `api.deepseek.com:443` and `*.deepseek.com:443`. When combined with
-the `crawl4ai-searxng` kit, that kit also allows general public Internet egress
+the `deep-research` kit, that kit also allows general public Internet egress
 while keeping LAN and cloud metadata blocked.
 
 ---
@@ -88,5 +88,5 @@ host binding (интерактивный `sbx run` или `~/.config/sbx/credent
 ## Сеть
 
 Кит разрешает `api.deepseek.com:443` и `*.deepseek.com:443`. В связке с китом
-`crawl4ai-searxng` тот также разрешает общий публичный интернет, сохраняя блокировку
+`deep-research` тот также разрешает общий публичный интернет, сохраняя блокировку
 LAN и cloud metadata.

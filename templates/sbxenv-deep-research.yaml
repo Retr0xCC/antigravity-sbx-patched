@@ -4,7 +4,7 @@
 # Prerequisite on host: ./ci/init-network.sh --allow-host-services
 # ========================================================
 schemaVersion: "1"
-name: crawl4ai-searxng-workspace
+name: deep-research-workspace
 agent: shell
 workspace: .
 
@@ -14,7 +14,7 @@ sandboxOptions:
   cpus: 4
 
 kits:
-  - ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
+  - ghcr.io/retr0xcc/deep-research-kit:latest
 
 env:
   PYTHONUNBUFFERED: "1"

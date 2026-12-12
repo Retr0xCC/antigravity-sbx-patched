@@ -1,4 +1,4 @@
-# Crawl4AI & SearXNG Local MCP Kit
+# Deep Research Kit (Crawl4AI & SearXNG Local MCP)
 
 [English](#english) | [Русский](#русский)
 
@@ -36,32 +36,32 @@ In your host `docker-compose.yml`, bind the container ports to `127.0.0.1` so th
 ### 2. Launch with `antigravity-local` (or `sbxenv` / `opencode`)
 > [!IMPORTANT]
 > Docker Sandboxes enforces **Deny-First Precedence**. The default `antigravity` workload kit (`kits/antigravity`) explicitly denies `host.docker.internal` and `*.internal`, which blocks local host services.
-> Use **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` or `./kits/antigravity-local`) instead: it allows `"*"` (public Internet) and `host.docker.internal` (including a `127.0.0.1:9222 -> host.docker.internal:9222` bridge for Chromium CDP `/browser`) while keeping RFC 1918 LAN subnets and cloud metadata blocked.
+> Use **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` or `./kits/antigravity-local`) instead: it allows `"*"` (public Internet) and `host.docker.internal` (including a `127.0.0.1:9222 -> host.docker.internal:9222` bridge and `chrome_devtools` MCP for Chromium CDP `/browser`) while keeping RFC 1918 LAN subnets and cloud metadata blocked.
 
 ```bash
 # Option A (Recommended for Antigravity): Workload kit with local host service support
 sbx run --name deep-research "ghcr.io/retr0xcc/antigravity-local-kit:latest" /path/to/my-project \
-  --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
+  --kit ghcr.io/retr0xcc/deep-research-kit:latest
 
 # Or with local repository kits:
-sbx run ./kits/antigravity-local --kit ./kits/crawl4ai-searxng
+sbx run --name deep-research ./kits/antigravity-local /path/to/my-project --kit ./kits/deep-research
 
-# Option B: Declarative workspace (Antigravity patched shell + Crawl4AI/SearXNG kit)
+# Option B: Declarative workspace (Antigravity patched shell + Deep Research kit)
 # (If you previously ran ./ci/init-network.sh without flags, re-run with --allow-host-services)
-cp templates/sbxenv-crawl4ai-searxng.yaml /path/to/my-project/sbxenv.yaml
+cp templates/sbxenv-deep-research.yaml /path/to/my-project/sbxenv.yaml
 cp templates/.env.example /path/to/my-project/.env
 # Set CRAWL4AI_API_TOKEN (if enabled on your Crawl4AI container) in .env
 cd /path/to/my-project && sbx env run
 
 # Option C: Direct shell or OpenCode launch
-sbx run shell . --template ghcr.io/retr0xcc/antigravity-sbx-patched:latest --kit ./kits/crawl4ai-searxng
-sbx run opencode . --kit ./kits/crawl4ai-searxng
+sbx run shell . --template ghcr.io/retr0xcc/antigravity-sbx-patched:latest --kit ./kits/deep-research
+sbx run opencode . --kit ./kits/deep-research
 
 # OpenCode with a token from .env (recommended; OpenCode v2 stores {env:CRAWL4AI_API_TOKEN}):
-sbx run opencode . --kit ./kits/crawl4ai-searxng --env-file .env
+sbx run opencode . --kit ./kits/deep-research --env-file .env
 
 # One-off inline token (avoid leaving it in shell history on shared hosts):
-sbx run opencode . --kit ./kits/crawl4ai-searxng -e CRAWL4AI_API_TOKEN=...
+sbx run opencode . --kit ./kits/deep-research -e CRAWL4AI_API_TOKEN=...
 ```
 
 ### 3. Environment Variables & Verification
@@ -85,8 +85,8 @@ curl -fsS http://host.docker.internal:11235/mcp/schema -H "Authorization: Bearer
 ```
 
 ### 4. Built-in Markdown Prompts (`prompts/*.md`)
-Custom `.md` guidelines in `kits/crawl4ai-searxng/prompts/` (starting with `prompts/mcp-research.md`) are embedded into `spec.yaml` via `python3 ./ci/sync_prompts.py` and automatically installed at sandbox startup as native agent customizations:
-* **Google Antigravity**: `~/.gemini/config/plugins/crawl4ai-searxng/` (`plugin.json` + `rules/AGENTS.md` for always-on prompts, `rules/<name>.md` for conditional rules, `skills/<name>/SKILL.md` for `type: skill`)
+Custom `.md` guidelines in `kits/deep-research/prompts/` (starting with `prompts/mcp-research.md`) are embedded into `spec.yaml` via `python3 ./ci/sync_prompts.py` and automatically installed at sandbox startup as native agent customizations:
+* **Google Antigravity**: `~/.gemini/config/plugins/deep-research/` (`plugin.json` + `rules/AGENTS.md` for always-on prompts, `rules/<name>.md` for conditional rules, `skills/<name>/SKILL.md` for `type: skill`)
 * **OpenCode**: `~/.config/opencode/rules/<name>.md` (added to `instructions` in `~/.config/opencode/opencode.json`) and `~/.config/opencode/skills/<name>/SKILL.md`
 * **Claude Code**: `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`
 
@@ -124,32 +124,32 @@ Custom `.md` guidelines in `kits/crawl4ai-searxng/prompts/` (starting with `prom
 ### 2. Запуск с `antigravity-local` (или `sbxenv` / `opencode`)
 > [!IMPORTANT]
 > В Docker Sandboxes действует модель **Deny-First Precedence** (запрет имеет приоритет над разрешением). Базовый workload-кит `antigravity` (`kits/antigravity`) жёстко блокирует `host.docker.internal` и `*.internal`.
-> Для работы с локальными контейнерами используйте **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` или `./kits/antigravity-local`): он открывает публичный интернет (`"*"`) и доступ к сервисам хоста через `host.docker.internal` (включая мост `127.0.0.1:9222 -> host.docker.internal:9222` для Chromium CDP `/browser`), сохраняя блокировку LAN-подсетей (RFC 1918) и метаданных облака.
+> Для работы с локальными контейнерами используйте **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` или `./kits/antigravity-local`): он открывает публичный интернет (`"*"`) и доступ к сервисам хоста через `host.docker.internal` (включая мост `127.0.0.1:9222 -> host.docker.internal:9222` и MCP `chrome_devtools` для Chromium CDP `/browser`), сохраняя блокировку LAN-подсетей (RFC 1918) и метаданных облака.
 
 ```bash
 # Вариант А (рекомендуется для Antigravity): Workload-кит с поддержкой локальных сервисов
 sbx run --name deep-research "ghcr.io/retr0xcc/antigravity-local-kit:latest" /path/to/my-project \
-  --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
+  --kit ghcr.io/retr0xcc/deep-research-kit:latest
 
 # Или через локальные киты из репозитория:
-sbx run ./kits/antigravity-local --kit ./kits/crawl4ai-searxng
+sbx run --name deep-research ./kits/antigravity-local /path/to/my-project --kit ./kits/deep-research
 
-# Вариант Б: Декларативный шаблон (пропатченный agy + Crawl4AI/SearXNG кит)
+# Вариант Б: Декларативный шаблон (пропатченный agy + Deep Research кит)
 # (Если ранее запускали ./ci/init-network.sh без флагов — выполните ./ci/init-network.sh --allow-host-services)
-cp templates/sbxenv-crawl4ai-searxng.yaml /path/to/my-project/sbxenv.yaml
+cp templates/sbxenv-deep-research.yaml /path/to/my-project/sbxenv.yaml
 cp templates/.env.example /path/to/my-project/.env
 # Укажите CRAWL4AI_API_TOKEN (если включен на контейнере Crawl4AI) в .env
 cd /path/to/my-project && sbx env run
 
 # Вариант В: Быстрый запуск через shell или OpenCode
-sbx run shell . --template ghcr.io/retr0xcc/antigravity-sbx-patched:latest --kit ./kits/crawl4ai-searxng
-sbx run opencode . --kit ./kits/crawl4ai-searxng
+sbx run shell . --template ghcr.io/retr0xcc/antigravity-sbx-patched:latest --kit ./kits/deep-research
+sbx run opencode . --kit ./kits/deep-research
 
 # OpenCode с токеном из .env (рекомендуется; OpenCode v2 пишет {env:CRAWL4AI_API_TOKEN}):
-sbx run opencode . --kit ./kits/crawl4ai-searxng --env-file .env
+sbx run opencode . --kit ./kits/deep-research --env-file .env
 
 # Одноразовый токен в командной строке (не оставляйте его в истории shell на общих хостах):
-sbx run opencode . --kit ./kits/crawl4ai-searxng -e CRAWL4AI_API_TOKEN=...
+sbx run opencode . --kit ./kits/deep-research -e CRAWL4AI_API_TOKEN=...
 ```
 
 ### 3. Переменные окружения и проверка
@@ -173,7 +173,7 @@ curl -fsS http://host.docker.internal:11235/mcp/schema -H "Authorization: Bearer
 ```
 
 ### 4. Встроенные Markdown-промпты (`prompts/*.md`)
-Кастомные `.md`-инструкции в `kits/crawl4ai-searxng/prompts/` (первая — `prompts/mcp-research.md`) синхронизируются в `spec.yaml` через `python3 ./ci/sync_prompts.py` и при старте песочницы автоматически устанавливаются нативно для каждого агента:
-* **Google Antigravity**: плагин `~/.gemini/config/plugins/crawl4ai-searxng/` (`plugin.json` + `rules/AGENTS.md` для постоянных промптов, `rules/<name>.md` для условных правил, `skills/<name>/SKILL.md` для `type: skill`)
+Кастомные `.md`-инструкции в `kits/deep-research/prompts/` (первая — `prompts/mcp-research.md`) синхронизируются в `spec.yaml` через `python3 ./ci/sync_prompts.py` и при старте песочницы автоматически устанавливаются нативно для каждого агента:
+* **Google Antigravity**: плагин `~/.gemini/config/plugins/deep-research/` (`plugin.json` + `rules/AGENTS.md` для постоянных промптов, `rules/<name>.md` для условных правил, `skills/<name>/SKILL.md` для `type: skill`)
 * **OpenCode**: `~/.config/opencode/rules/<name>.md` (подключается в `instructions` в `~/.config/opencode/opencode.json`) и `~/.config/opencode/skills/<name>/SKILL.md`
 * **Claude Code**: `~/.claude/rules/<name>.md` и `~/.claude/skills/<name>/SKILL.md`

@@ -22,7 +22,7 @@ sandboxOptions:
 # Attached Mixin Kits (OCI images from GHCR or local paths)
 kits:
   - ghcr.io/retr0xcc/affine-mcp-kit:latest
-  - ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest
+  - ghcr.io/retr0xcc/deep-research-kit:latest
   - ghcr.io/retr0xcc/deepseek-kit:latest
   # - ghcr.io/retr0xcc/math-labs-kit:latest
   # - ghcr.io/retr0xcc/rpi-edge-node-kit:latest

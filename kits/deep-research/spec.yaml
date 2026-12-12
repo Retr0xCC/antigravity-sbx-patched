@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
 schemaVersion: "3"
 kind: mixin
-displayName: Crawl4AI & SearXNG Local MCP
+displayName: Deep Research (SearXNG & Crawl4AI MCP)
 description: Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal
 version: "1.2.1"
 
@@ -85,8 +85,8 @@ capabilities:
       startup:
         - command: |
             set -u
-            log() { printf '[crawl4ai-searxng] %s\n' "$*"; }
-            warn() { printf '[crawl4ai-searxng] warning: %s\n' "$*" >&2; }
+            log() { printf '[deep-research] %s\n' "$*"; }
+            warn() { printf '[deep-research] warning: %s\n' "$*" >&2; }
 
             strip_quotes() {
               local v="$1"
@@ -325,16 +325,16 @@ capabilities:
         # BEGIN GENERATED PROMPTS (managed by ci/sync_prompts.py - do not edit manually)
         - command: |
             set -e
-            kit_plugin_dir="$HOME/.gemini/config/plugins/crawl4ai-searxng"
+            kit_plugin_dir="$HOME/.gemini/config/plugins/deep-research"
             rm -rf "$kit_plugin_dir/rules" "$kit_plugin_dir/skills"
             mkdir -p "$kit_plugin_dir"
-            cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
+            cat <<'__SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
             {
-              "name": "crawl4ai-searxng",
+              "name": "deep-research",
               "version": "1.2.1",
               "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
             }
-            __SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__
+            __SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__
             install_kit_prompt() {
               local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" claude_paths_yaml="$6" body_file="$7"
               local oc_rules_dir="$HOME/.config/opencode/rules"
@@ -470,5 +470,5 @@ capabilities:
         - Direct REST endpoints (if calling via curl/scripts):
           - SearXNG MCP health: `http://host.docker.internal:3000/health`
           - Crawl4AI REST API: `http://host.docker.internal:11235` (`/health`, `/crawl`, `/md`, `/mcp/schema`)
-        - Custom markdown guidelines (`mcp-research.md`) are installed natively for Antigravity (`~/.gemini/config/plugins/crawl4ai-searxng/rules/AGENTS.md`), OpenCode (`~/.config/opencode/rules/mcp-research.md`), and Claude Code (`~/.claude/rules/mcp-research.md`).
-        - Note: Pair this mixin with `antigravity-local` (`kits/antigravity-local`) instead of strict `antigravity` (`kits/antigravity` denies `host.docker.internal` via Deny-First Precedence), or use `sbxenv-crawl4ai-searxng.yaml` / `shell` / `opencode`.
+        - Custom markdown guidelines (`mcp-research.md`) are installed natively for Antigravity (`~/.gemini/config/plugins/deep-research/rules/AGENTS.md`), OpenCode (`~/.config/opencode/rules/mcp-research.md`), and Claude Code (`~/.claude/rules/mcp-research.md`).
+        - Note: Pair this mixin with `antigravity-local` (`kits/antigravity-local`) instead of strict `antigravity` (`kits/antigravity` denies `host.docker.internal` via Deny-First Precedence), or use `sbxenv-deep-research.yaml` / `shell` / `opencode`.

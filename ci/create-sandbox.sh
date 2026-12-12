@@ -6,7 +6,7 @@ set -euo pipefail
 #
 # Creates an SBX sandbox using repo .env (automatically passed via --env-file),
 # selects the appropriate Antigravity workload kit (antigravity or
-# antigravity-local when local host kits like crawl4ai-searxng are attached),
+# antigravity-local when local host kits like deep-research are attached),
 # and composes one or more mixin kits.
 # ==============================================================================
 
@@ -36,7 +36,7 @@ Options:
     --name <name>           Sandbox name (passed to sbx create --name)
     --workspace <path>      Target project workspace path (or pass as positional arg)
     --kit <name|ref>        Attach a mixin kit (repeatable). Short names like
-                            'crawl4ai-searxng', 'deepseek', 'affine-mcp',
+                            'deep-research', 'deepseek', 'affine-mcp',
                             'math-labs', 'rpi-edge-node', 'media-operator'
                             resolve automatically.
     --agent <name>          Agent to launch: antigravity (default), antigravity-local,
@@ -44,7 +44,7 @@ Options:
     --workload <name|ref>   Workload kit or agent name (default: 'antigravity'; with
                             neither --agent nor --workload it auto-switches to
                             'opencode' for 'deepseek' or 'antigravity-local' for
-                            'crawl4ai-searxng')
+                            'deep-research')
     --local                 Use local ./kits/<name> paths instead of GHCR images
     --published             Use published ${OWNER_REPO}/*-kit:latest images (default)
     --env-file <path>       Path to .env file (default: ${ROOT_DIR}/.env)
@@ -54,16 +54,16 @@ Options:
 
 Examples:
     # Create & start deep-research with local Crawl4AI + SearXNG using ./.env
-    ./ci/create-sandbox.sh --name deep-research --kit crawl4ai-searxng /path/to/deep-research --start
+    ./ci/create-sandbox.sh --name deep-research --kit deep-research /path/to/deep-research --start
 
-    # Launch OpenCode with the local Crawl4AI + SearXNG kit
-    ./ci/create-sandbox.sh --agent opencode --kit crawl4ai-searxng /path/to/project --start
+    # Launch OpenCode with the deep-research kit
+    ./ci/create-sandbox.sh --agent opencode --kit deep-research /path/to/project --start
 
     # Launch a shell sandbox with the same kit (no agent-specific config)
-    ./ci/create-sandbox.sh --agent shell --kit crawl4ai-searxng /path/to/project
+    ./ci/create-sandbox.sh --agent shell --kit deep-research /path/to/project
 
     # Create using local repo kits (no GHCR pull)
-    ./ci/create-sandbox.sh --agent antigravity --local --kit crawl4ai-searxng /path/to/project
+    ./ci/create-sandbox.sh --agent antigravity-local --local --kit deep-research /path/to/project
 
     # Stack multiple mixin kits
     ./ci/create-sandbox.sh --name full --kit math-labs --kit affine-mcp /path/to/project
@@ -176,7 +176,7 @@ resolve_workload_ref() {
 if [[ -n "${AGENT}" ]]; then
     WORKLOAD="${AGENT}"
 elif [[ -z "${WORKLOAD}" ]]; then
-    # deepseek is OpenCode-specific; crawl4ai-searxng needs host services.
+    # deepseek is OpenCode-specific; deep-research needs host services.
     WORKLOAD="antigravity"
     for k in ${KITS[@]+"${KITS[@]}"}; do
         if [[ "${k}" == *"deepseek"* ]]; then
@@ -186,7 +186,7 @@ elif [[ -z "${WORKLOAD}" ]]; then
     done
     if [[ "${WORKLOAD}" == "antigravity" ]]; then
         for k in ${KITS[@]+"${KITS[@]}"}; do
-            if [[ "${k}" == *"crawl4ai-searxng"* ]]; then
+            if [[ "${k}" == *"deep-research"* ]]; then
                 WORKLOAD="antigravity-local"
                 break
             fi

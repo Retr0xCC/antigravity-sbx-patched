@@ -2,15 +2,15 @@
 set -u
 
 # ========================================================
-# Crawl4AI & SearXNG Local MCP Kit Setup Hook (manual helper)
+# Deep Research Local MCP Kit Setup Hook (manual helper)
 # ========================================================
 # The kit's lifecycle install hook ensures Node.js/npm and mcp-remote.
 # This helper is safe to re-run as the sandbox user and never calls sudo/su.
 
-echo "==> [sbx-kit:crawl4ai-searxng] Setting up local SearXNG & Crawl4AI MCP integration..."
+echo "==> [sbx-kit:deep-research] Setting up local SearXNG & Crawl4AI MCP integration..."
 
-log() { printf '[crawl4ai-searxng] %s\n' "$*"; }
-warn() { printf '[crawl4ai-searxng] warning: %s\n' "$*" >&2; }
+log() { printf '[deep-research] %s\n' "$*"; }
+warn() { printf '[deep-research] warning: %s\n' "$*" >&2; }
 
 strip_quotes() {
     local v="$1"
@@ -237,16 +237,16 @@ install_bridge || warn "bridge installation failed"
 register_crawl4ai || warn "crawl4ai registration failed"
 
 # BEGIN GENERATED PROMPTS (managed by ci/sync_prompts.py - do not edit manually)
-kit_plugin_dir="$HOME/.gemini/config/plugins/crawl4ai-searxng"
+kit_plugin_dir="$HOME/.gemini/config/plugins/deep-research"
 rm -rf "$kit_plugin_dir/rules" "$kit_plugin_dir/skills"
 mkdir -p "$kit_plugin_dir"
-cat <<'__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
+cat <<'__SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 {
-  "name": "crawl4ai-searxng",
+  "name": "deep-research",
   "version": "1.2.1",
   "description": "Local web search (SearXNG MCP) and headless browser scraping (Crawl4AI) via host.docker.internal"
 }
-__SBX_PROMPT_CRAWL4AI_SEARXNG_PLUGIN_JSON__
+__SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__
 install_kit_prompt() {
   local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" claude_paths_yaml="$6" body_file="$7"
   local oc_rules_dir="$HOME/.config/opencode/rules"
@@ -371,4 +371,4 @@ rm -f "$tmp_prompt_body"
 trap - EXIT
 # END GENERATED PROMPTS
 
-echo "==> [sbx-kit:crawl4ai-searxng] Registered searxng (${SEARXNG_MCP_URL}) and crawl4ai (${CRAWL4AI_URL}/mcp/sse)."
+echo "==> [sbx-kit:deep-research] Registered searxng (${SEARXNG_MCP_URL}) and crawl4ai (${CRAWL4AI_URL}/mcp/sse)."
