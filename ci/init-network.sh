@@ -18,7 +18,7 @@ NC='\033[0m' # No Color
 
 LOCAL_DENY_TARGETS="localhost,*.local,*.internal,*.lan,*.home.arpa,host.docker.internal,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,169.254.0.0/16"
 LOCAL_DENY_TARGETS_NO_HOST="*.local,*.lan,*.home.arpa,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16"
-HOST_SERVICES_ALLOW="host.docker.internal:3000,host.docker.internal:11235,localhost:3000,localhost:11235"
+HOST_SERVICES_ALLOW="host.docker.internal:3000,host.docker.internal:11235,host.docker.internal:9222,localhost:3000,localhost:11235,localhost:9222"
 
 usage() {
     cat <<EOF
@@ -33,7 +33,7 @@ Configures Docker Sandboxes network policy with native Internet-only egress:
 Options:
     --global                Apply network policy globally to all sandboxes (default)
     --sandbox <name>        Apply network policy scoped to a specific sandbox
-    --allow-host-services   Permit host.docker.internal (for local SearXNG MCP :3000 & Crawl4AI :11235)
+    --allow-host-services   Permit host.docker.internal (for SearXNG :3000, Crawl4AI :11235, Chromium CDP :9222)
                             while still blocking RFC 1918 LAN subnets, localhost, and metadata
     --check, --status       Inspect current network policies (sbx policy ls)
     --reset                 Reset all custom policies (sbx policy reset)

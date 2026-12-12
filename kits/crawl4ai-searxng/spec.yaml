@@ -32,9 +32,8 @@ capabilities:
           - "localhost:11235"
           - "registry.npmjs.org"
         deny:
-          # Keep LAN, internal DNS, and cloud metadata blocked even with "*".
+          # Keep LAN and cloud metadata blocked even with "*" (omit *.internal so host.docker.internal stays reachable).
           - "*.local"
-          - "*.internal"
           - "*.lan"
           - "*.home.arpa"
           - "10.0.0.0/8"

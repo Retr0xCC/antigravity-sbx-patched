@@ -3,7 +3,7 @@
 schemaVersion: "3"
 displayName: Google Antigravity (Patched, Local Services)
 author: "Retr0xCC <retr0xcc@proton.me>"
-description: Google's agent-first development platform (agy with QNIX patch), permitting selective host.docker.internal access for local mixin services while keeping LAN and metadata blocked.
+description: Google's agent-first development platform (agy with QNIX patch), permitting public Internet and host services via host.docker.internal (including Chromium CDP :9222 for /browser) while keeping LAN and metadata blocked.
 sourceUrl: https://github.com/retr0xcc/antigravity-sbx-patched
 version: "1.0.0"
 licenses:
@@ -29,9 +29,13 @@ capabilities:
     config:
       runtime:
         allow:
-          # Explicit Google, Antigravity, GitHub, and base OS endpoints.
-          # Intentionally omits "*" so host.docker.internal stays closed except on
-          # specific ports explicitly allowed by attached mixin kits (e.g. crawl4ai-searxng).
+          # Allow outbound public Internet and host services via host.docker.internal.
+          # LAN (RFC 1918), mDNS/local DNS, and cloud metadata remain denied below.
+          - "*"
+          # Chromium Remote Debugging (CDP) on host for agy /browser
+          - "host.docker.internal:9222"
+          - "localhost:9222"
+          # Explicit Google, Antigravity, GitHub, and base OS endpoints for credential inject & auditability.
           - accounts.google.com:443
           - oauth2.googleapis.com:443
           - www.googleapis.com:443
@@ -56,9 +60,8 @@ capabilities:
           - dhi.io:80
         deny:
           # Block local/LAN hostnames, RFC 1918 subnets, and cloud metadata.
-          # Note: localhost / 127.0.0.0/8 / ::1 / host.docker.internal are omitted here
-          # because sbx normalizes host.docker.internal -> localhost during policy evaluation;
-          # without "*" in allow, default-deny-all still blocks all un-allowed host ports.
+          # Note: localhost / 127.0.0.0/8 / ::1 / host.docker.internal / *.internal are omitted
+          # so host services (e.g. Chromium CDP :9222, SearXNG :3000, Crawl4AI :11235) remain reachable.
           - "*.local"
           - "*.lan"
           - "*.home.arpa"
@@ -136,6 +139,39 @@ capabilities:
             fi
           user: "1000"
           description: Expose ~/.gemini/GEMINI.md at ~/AGENTS.md for cross-agent compatibility
+        - command: |
+            set -eu
+            cdp_port="${CHROMIUM_CDP_PORT:-${CHROME_CDP_PORT:-9222}}"
+            case "$cdp_port" in
+              ""|0|false|no|off|disabled) exit 0 ;;
+              *[!0-9]*)
+                echo "[antigravity-local] warning: invalid CHROMIUM_CDP_PORT='$cdp_port', skipping CDP bridge" >&2
+                exit 0
+                ;;
+            esac
+            if ! command -v socat >/dev/null 2>&1; then
+              echo "[antigravity-local] warning: socat unavailable, skipping CDP :${cdp_port} bridge" >&2
+              exit 0
+            fi
+            if command -v python3 >/dev/null 2>&1 && python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$cdp_port" 2>/dev/null; then
+              exit 0
+            fi
+            proxy_url="${HTTP_PROXY:-${http_proxy:-${HTTPS_PROXY:-${https_proxy:-}}}}"
+            if [ -n "$proxy_url" ]; then
+              proxy_hp="${proxy_url#*://}"
+              proxy_hp="${proxy_hp#*@}"
+              proxy_hp="${proxy_hp%%/*}"
+              proxy_host="${proxy_hp%:*}"
+              proxy_port="${proxy_hp##*:}"
+              [ "$proxy_host" != "$proxy_port" ] || proxy_port=3128
+              target="PROXY:${proxy_host}:host.docker.internal:${cdp_port},proxyport=${proxy_port}"
+            else
+              target="TCP:host.docker.internal:${cdp_port}"
+            fi
+            nohup socat "TCP-LISTEN:${cdp_port},bind=127.0.0.1,fork,reuseaddr" "$target" </dev/null >"/tmp/sbx-cdp-${cdp_port}.log" 2>&1 &
+          user: "1000"
+          env: [HTTP_PROXY, HTTPS_PROXY, http_proxy, https_proxy, CHROMIUM_CDP_PORT, CHROME_CDP_PORT]
+          description: Bridge sandbox 127.0.0.1:9222 to host.docker.internal:9222 for agy /browser CDP
 
   - type: com.docker.sandbox/agent-sessions@1
     config:
@@ -175,6 +211,7 @@ capabilities:
         nothing bound, that key is removed and `agy` falls back to its interactive
         Google sign-in.
 
-        Egress is governed by Docker Sandboxes network policy: local LAN subnets (RFC 1918)
-        and cloud metadata are blocked, while host services via `host.docker.internal` are open
-        only on specific ports explicitly declared by attached mixin kits.
+        Egress is governed by Docker Sandboxes network policy: public Internet (`*`) and host
+        services via `host.docker.internal` (including Chromium CDP port `9222` bridged to
+        `127.0.0.1:9222` for `/browser`) are permitted, while local LAN subnets (RFC 1918)
+        and cloud metadata remain blocked.

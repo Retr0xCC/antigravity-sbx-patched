@@ -14,7 +14,7 @@ This mixin Kit connects coding agents (**Antigravity**, **OpenCode**, **Claude C
 * **Crawl4AI (`crawl4ai`)**: Registered via `~/.local/bin/crawl4ai-mcp-bridge` pointing to `http://host.docker.internal:11235/mcp/sse` with optional `Authorization: Bearer <CRAWL4AI_API_TOKEN>` authentication. The bridge uses `mcp-remote` and falls back to `npx -y mcp-remote`.
 * **Node.js/npm**: Ensured by the kit's lifecycle `install` hook (Debian `nodejs`/`npm`), so the startup hook no longer depends on a preinstalled Node runtime. `mcp-remote` and `undici` installation is best-effort; the startup hook does not fail because of it. The bridge runs `mcp-remote` with a small undici preload so Node 20's `fetch` honors the SBX HTTP proxy; this is required for proxy-managed credentials.
 * **OpenCode v1/v2**: Detected with `opencode --version`. v2 writes `mcp.servers.*` (`oauth:false` for SearXNG, `protocol:"legacy"` for Crawl4AI, command array, `{env:CRAWL4AI_API_TOKEN}`); v1 keeps the direct `mcp.*` form. Both merges preserve `mcp-gateway`.
-* **Network**: runtime allows `"*"` (public Internet) plus the local MCP ports, and denies `*.local`, `*.internal`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. SBX deny-wins cannot limit `host.docker.internal` to only 3000/11235 together with `"*"`, so the host gateway is reachable on all ports. Use the MCP gateway or remove `"*"` for strict host-port isolation.
+* **Network**: runtime allows `"*"` (public Internet) plus the local MCP ports, and denies `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10` (omitting `*.internal` so `host.docker.internal` works cleanly). SBX deny-wins cannot limit `host.docker.internal` to only 3000/11235 together with `"*"`, so the host gateway is reachable on all ports. Use the MCP gateway or remove `"*"` for strict host-port isolation.
 
 ### 1. Expose Host Ports (Localhost-Only)
 In your host `docker-compose.yml`, bind the container ports to `127.0.0.1` so the SBX host egress proxy (`host.docker.internal`) can reach them without exposing services to your LAN:
@@ -36,7 +36,7 @@ In your host `docker-compose.yml`, bind the container ports to `127.0.0.1` so th
 ### 2. Launch with `antigravity-local` (or `sbxenv` / `opencode`)
 > [!IMPORTANT]
 > Docker Sandboxes enforces **Deny-First Precedence**. The default `antigravity` workload kit (`kits/antigravity`) explicitly denies `host.docker.internal` and `*.internal`, which blocks local host services.
-> Use **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` or `./kits/antigravity-local`) instead: it keeps RFC 1918 LAN subnets, `localhost`, loopback, and cloud metadata blocked while omitting `"*"` and `host.docker.internal` from `deny`, so only the exact ports declared by `crawl4ai-searxng` (`3000`, `11235`) are opened.
+> Use **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` or `./kits/antigravity-local`) instead: it allows `"*"` (public Internet) and `host.docker.internal` (including a `127.0.0.1:9222 -> host.docker.internal:9222` bridge for Chromium CDP `/browser`) while keeping RFC 1918 LAN subnets and cloud metadata blocked.
 
 ```bash
 # Option A (Recommended for Antigravity): Workload kit with local host service support
@@ -102,7 +102,7 @@ Custom `.md` guidelines in `kits/crawl4ai-searxng/prompts/` (starting with `prom
 * **Crawl4AI (`crawl4ai`)**: Регистрируется через локальный stdio-мост `~/.local/bin/crawl4ai-mcp-bridge` к SSE-эндпоинту `http://host.docker.internal:11235/mcp/sse` с передачей `Authorization: Bearer <CRAWL4AI_API_TOKEN>` (если задан токен). Мост использует `mcp-remote` и переходит на `npx -y mcp-remote`, если глобальный бинарник недоступен.
 * **Node.js/npm**: Ставятся lifecycle-хуком `install` (Debian `nodejs`/`npm`), поэтому startup-хук больше не зависит от предустановленного Node. Установка `mcp-remote` и `undici` выполняется best-effort и не роняет startup. Мост запускает `mcp-remote` с небольшим undici-preload: в Node 20 глобальный `fetch` не читает `HTTP_PROXY`, поэтому preload через `EnvHttpProxyAgent` направляет его в прокси SBX — без этого `proxy-managed` credentials не подставляются.
 * **OpenCode v1/v2**: Определяется через `opencode --version`. v2 пишет `mcp.servers.*` (`oauth:false` для SearXNG, `protocol:"legacy"` для Crawl4AI, команда массивом, `{env:CRAWL4AI_API_TOKEN}`); v1 сохраняет прямой `mcp.*`. Оба варианта сохраняют `mcp-gateway`.
-* **Сеть**: runtime разрешает `"*"` (публичный интернет) и локальные MCP-порты, а также добавляет deny для `*.local`, `*.internal`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7` и `fe80::/10`. Из-за deny-wins в SBX нельзя ограничить `host.docker.internal` только портами 3000/11235 вместе с `"*"`, поэтому host gateway доступен на всех портах. Для строгой изоляции используйте MCP gateway или уберите `"*"`.
+* **Сеть**: runtime разрешает `"*"` (публичный интернет) и локальные MCP-порты, а также добавляет deny для `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7` и `fe80::/10` (без `*.internal`, чтобы `host.docker.internal` оставался доступен). Из-за deny-wins в SBX нельзя ограничить `host.docker.internal` только портами 3000/11235 вместе с `"*"`, поэтому host gateway доступен на всех портах. Для строгой изоляции используйте MCP gateway или уберите `"*"`.
 
 ### 1. Публикация портов в `docker-compose.yml` (только localhost)
 В вашем `docker-compose.yml` на хосте пробросьте порты строго на `127.0.0.1` — так прокси песочницы (`host.docker.internal`) сможет к ним обращаться, но сервисы останутся закрытыми для локальной сети:
@@ -124,7 +124,7 @@ Custom `.md` guidelines in `kits/crawl4ai-searxng/prompts/` (starting with `prom
 ### 2. Запуск с `antigravity-local` (или `sbxenv` / `opencode`)
 > [!IMPORTANT]
 > В Docker Sandboxes действует модель **Deny-First Precedence** (запрет имеет приоритет над разрешением). Базовый workload-кит `antigravity` (`kits/antigravity`) жёстко блокирует `host.docker.internal` и `*.internal`.
-> Для работы с локальными контейнерами используйте **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` или `./kits/antigravity-local`): он сохраняет блокировку LAN-подсетей (RFC 1918), `localhost`, loopback и метаданных облака, не включает `"*"` и не запрещает `host.docker.internal`, открывая только порты из `crawl4ai-searxng` (`3000`, `11235`).
+> Для работы с локальными контейнерами используйте **`antigravity-local`** (`ghcr.io/retr0xcc/antigravity-local-kit:latest` или `./kits/antigravity-local`): он открывает публичный интернет (`"*"`) и доступ к сервисам хоста через `host.docker.internal` (включая мост `127.0.0.1:9222 -> host.docker.internal:9222` для Chromium CDP `/browser`), сохраняя блокировку LAN-подсетей (RFC 1918) и метаданных облака.
 
 ```bash
 # Вариант А (рекомендуется для Antigravity): Workload-кит с поддержкой локальных сервисов
