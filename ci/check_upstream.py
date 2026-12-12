@@ -262,27 +262,26 @@ def main():
     published_sha = ""
     target_missing = False
 
-    if not args.force:
-        try:
-            tgt_host, tgt_repo, tgt_ref = parse_image_ref(args.target_image)
-            tgt_client = RegistryReader(
-                tgt_host,
-                tgt_repo,
-                username=os.environ.get("GITHUB_ACTOR"),
-                token=os.environ.get("GITHUB_TOKEN") or os.environ.get("REGISTRY_TOKEN"),
-            )
-            labels = tgt_client.get_image_labels(tgt_ref)
-            published_digest = labels.get("io.antigravity.upstream.digest", "")
-            published_sha = labels.get("io.antigravity.patcher.sha", "")
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                target_missing = True
-            else:
-                print(f"Warning: could not inspect target image '{args.target_image}' (HTTP {e.code}); rebuilding.", file=sys.stderr)
-                target_missing = True
-        except Exception as e:
-            print(f"Warning: could not inspect target image '{args.target_image}': {e}; rebuilding.", file=sys.stderr)
+    try:
+        tgt_host, tgt_repo, tgt_ref = parse_image_ref(args.target_image)
+        tgt_client = RegistryReader(
+            tgt_host,
+            tgt_repo,
+            username=os.environ.get("GITHUB_ACTOR"),
+            token=os.environ.get("GITHUB_TOKEN") or os.environ.get("REGISTRY_TOKEN"),
+        )
+        labels = tgt_client.get_image_labels(tgt_ref)
+        published_digest = labels.get("io.antigravity.upstream.digest", "")
+        published_sha = labels.get("io.antigravity.patcher.sha", "")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
             target_missing = True
+        else:
+            print(f"Warning: could not inspect target image '{args.target_image}' (HTTP {e.code}); rebuilding.", file=sys.stderr)
+            target_missing = True
+    except Exception as e:
+        print(f"Warning: could not inspect target image '{args.target_image}': {e}; rebuilding.", file=sys.stderr)
+        target_missing = True
 
     if args.force:
         should_build = True
@@ -306,9 +305,8 @@ def main():
     print(f"Base image      : {args.base_image}")
     print(f"Upstream digest : {upstream_digest or '<unknown>'}")
     print(f"Patcher SHA     : {patcher_sha or '<unknown>'}")
-    if not args.force:
-        print(f"Published digest: {published_digest or '<none>'}")
-        print(f"Published SHA   : {published_sha or '<none>'}")
+    print(f"Published digest: {published_digest or '<none>'}")
+    print(f"Published SHA   : {published_sha or '<none>'}")
     print(f"Should build    : {str(should_build).lower()} ({reason})")
 
     write_github_output(
@@ -317,6 +315,8 @@ def main():
             "should_build": "true" if should_build else "false",
             "upstream_digest": upstream_digest,
             "patcher_sha": patcher_sha,
+            "published_digest": published_digest,
+            "published_sha": published_sha,
             "reason": reason,
         },
     )

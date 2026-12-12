@@ -84,7 +84,9 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push Docker image
+        id: build_base
         if: steps.check.outputs.should_build == 'true'
+        continue-on-error: true
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -99,6 +101,48 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Warn on upstream patch failure and prepare fallback
+        if: |
+          steps.check.outputs.should_build == 'true' &&
+          steps.build_base.outcome == 'failure' &&
+          steps.meta.outputs.base_image == 'docker.io/sbx/antigravity-image:latest' &&
+          steps.check.outputs.published_digest != '' &&
+          steps.check.outputs.published_digest != steps.check.outputs.upstream_digest
+        run: |
+          echo "::warning::Patching upstream ${{ steps.meta.outputs.base_image }} (${{ steps.check.outputs.upstream_digest }}) failed; falling back to last working upstream digest ${{ steps.check.outputs.published_digest }}."
+
+      - name: Build and push Docker image (fallback to last working upstream digest)
+        id: build_base_fallback
+        if: |
+          steps.check.outputs.should_build == 'true' &&
+          steps.build_base.outcome == 'failure' &&
+          steps.meta.outputs.base_image == 'docker.io/sbx/antigravity-image:latest' &&
+          steps.check.outputs.published_digest != '' &&
+          steps.check.outputs.published_digest != steps.check.outputs.upstream_digest
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./ci/Dockerfile
+          pull: true
+          push: true
+          provenance: false
+          build-args: |
+            BASE_IMAGE=docker.io/sbx/antigravity-image@${{ steps.check.outputs.published_digest }}
+            UPSTREAM_DIGEST=${{ steps.check.outputs.published_digest }}
+            PATCHER_SHA=${{ steps.check.outputs.published_sha || steps.check.outputs.patcher_sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Fail if base image build and fallback did not succeed
+        if: |
+          steps.check.outputs.should_build == 'true' &&
+          steps.build_base.outcome == 'failure' &&
+          steps.build_base_fallback.outcome != 'success'
+        run: |
+          echo "::error::Base image build failed and no eligible fallback succeeded."
+          exit 1
 
       - name: Build and publish Media Operator Image
         if: steps.check.outputs.should_build == 'true'
