@@ -19,7 +19,7 @@
 * **Блокировка автообновлений**: бинарник `/home/agent/.local/bin/agy` зафиксирован (`chmod 0555`), установлена переменная `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
 
 > [!IMPORTANT]
-> ⚠️ **Сетевые политики и изоляция**: в песочницах используется модель **Internet-Only Isolation** — агенту разрешен полный исходящий доступ в публичный Интернет (установка пакетов, внешний трафик, git), но строго заблокирован доступ к хосту (`localhost`), локальной сети (LAN) и метаданным облачных платформ. Подробное описание стратегии и правил см. в [разделе 2.3. Сетевая политика: доступ в Интернет без локальной сети](#23-сетевая-политика-доступ-в-интернет-без-локальной-сети-internet-only-isolation).
+> ⚠️ **Сетевые политики и изоляция**: в песочницах используется модель **Internet-Only Isolation** — агенту разрешен полный исходящий доступ в публичный Интернет (установка пакетов, внешний трафик, git), но строго заблокирован доступ к хосту (`localhost`), локальной сети (LAN) и метаданным облачных платформ. Подробное описание стратегии и правил см. в [разделе 2.4. Сетевая политика: доступ в Интернет без локальной сети](#24-сетевая-политика-доступ-в-интернет-без-локальной-сети-internet-only-isolation).
 
 ---
 
@@ -30,12 +30,16 @@
 * **Контейнерные образы**:
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — минимальный базовый образ (только agy + patch)
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` — специализированный образ для медиа-пайплайнов (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
-* **Sandbox Kit (OCI-артефакт)**: `ghcr.io/retr0xcc/antigravity-kit:latest`
+* **Sandbox Kits (OCI-артефакты)**:
+  - `ghcr.io/retr0xcc/antigravity-kit:latest` — базовый workload-кит (строгий Internet-Only)
+  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
+  - `ghcr.io/retr0xcc/deep-research-kit:latest` — миксин локального веб-поиска и скрейпинга (SearXNG + Crawl4AI)
+  - Также доступны миксины `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
 #### В Docker Sandboxes (SBX)
 
-##### Вариант А. Через опубликованный кит (без клонирования репозитория)
-Downstream-кит опубликован в GHCR и автоматически ссылается на пропатченный образ `antigravity-sbx-patched`.
+##### Вариант А. Опубликованные команды (GHCR, без клонирования репозитория)
+Downstream-киты опубликованы в GHCR и автоматически ссылаются на пропатченный образ `antigravity-sbx-patched`.
 
 > **Важно**: По умолчанию Docker Sandboxes разрешает загрузку китов только из `docker.io/` и `dhi.io/`. Чтобы разрешить скачивание китов из GHCR, выполните на хосте один раз:
 > ```bash
@@ -43,23 +47,32 @@ Downstream-кит опубликован в GHCR и автоматически �
 > ```
 
 ```bash
-# Создание песочницы для проекта
+# Базовый строгий агент (без доступа к хосту и LAN)
 sbx create --name my-sandbox "ghcr.io/retr0xcc/antigravity-kit:latest" /path/to/my-project
-
-# Запуск созданной песочницы
 sbx start -a my-sandbox
 
-# Или быстрый запуск на лету в текущей папке:
+# Быстрый запуск на лету в текущей папке
 sbx run "ghcr.io/retr0xcc/antigravity-kit:latest"
+
+# Агент с доступом к локальным сервисам хоста (Chromium /browser :9222 + deep-research)
+sbx create --name deep-research "ghcr.io/retr0xcc/antigravity-local-kit:latest" /path/to/my-project \
+  --kit ghcr.io/retr0xcc/deep-research-kit:latest
+sbx start -a deep-research
 ```
 
-##### Вариант Б. Через локальный кит из репозитория
+##### Вариант Б. Локальные команды (из клонированного репозитория)
+Используйте этот вариант, если правите `spec.yaml` локально и хотите тестировать изменения без публикации в GHCR:
 ```bash
-# Запуск с конфигурацией по умолчанию из spec.yaml
+# Базовый строгий агент из локального каталога
 sbx run ./kits/antigravity
+sbx create --name my-sandbox ./kits/antigravity /path/to/my-project
 
-# Или создание песочницы с привязкой воркспейса
-sbx create --name my-sandbox "./kits/antigravity" /path/to/my-project
+# Локальный antigravity-local + deep-research (Chromium :9222 + SearXNG :3000 + Crawl4AI :11235)
+sbx create --name deep-research ./kits/antigravity-local /path/to/my-project \
+  --kit ./kits/deep-research
+
+# То же через обёртку (автоматически подхватывает .env и выбирает antigravity-local)
+./ci/create-sandbox.sh --local --name deep-research --kit deep-research /path/to/my-project --start
 ```
 
 #### В обычном Docker
@@ -105,25 +118,39 @@ docker build -t antigravity-sbx-patched:media -f kits/media-operator/Dockerfile 
 antigravity-sbx-patched/
 ├── templates/                   # Декларативные шаблоны окружений (sbxenv)
 │   ├── sbxenv.yaml              # Базовый шаблон (agent: shell)
-│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Crawl4AI/SearXNG + DeepSeek (agent: opencode)
+│   ├── sbxenv-opencode.yaml     # OpenCode + AFFiNE MCP + Deep Research + DeepSeek (agent: opencode)
 │   ├── sbxenv-math.yaml         # Python, Jupyter, NumPy, SymPy, Pandas
 │   ├── sbxenv-edge.yaml         # Ansible, Go, линтеры
 │   ├── sbxenv-affine.yaml       # Node.js 22 LTS, AFFiNE MCP Server
 │   ├── sbxenv-media.yaml        # Мультимедиа-библиотеки, Jellyfin/Plex планировщик
-│   ├── sbxenv-crawl4ai-searxng.yaml # Локальный SearXNG MCP (:3000) и Crawl4AI (:11235)
+│   ├── sbxenv-deep-research.yaml # Локальный SearXNG MCP (:3000) и Crawl4AI (:11235)
 │   └── .env.example             # Переменные окружения (GEMINI_API_KEY, OPENAI_API_KEY и др.)
 └── kits/                        # Модульные SBX Kits (spec.yaml)
-    ├── antigravity/             # Базовый агент Antigravity (kind: workload, v3)
-    ├── antigravity-local/       # Агент Antigravity с доступом к локальным сервисам хоста (kind: workload, v3)
+    ├── antigravity/             # Базовый строгий агент Antigravity (kind: workload, v3)
+    ├── antigravity-local/       # Агент Antigravity с доступом к сервисам хоста и /browser CDP :9222 (kind: workload, v3)
     ├── math-labs/               # Научные вычисления (kind: mixin, v3)
     ├── rpi-edge-node/           # Edge-автоматизация (kind: mixin, v3)
     ├── affine-mcp/              # MCP-сервер AFFiNE (kind: mixin, v3)
     ├── media-operator/          # Медиа-пайплайн и классификатор (kind: mixin, v3)
-    ├── crawl4ai-searxng/        # Локальный веб-поиск SearXNG + скрейпинг Crawl4AI (kind: mixin, v3)
+    ├── deep-research/           # Локальный веб-поиск SearXNG + скрейпинг Crawl4AI (kind: mixin, v3)
     └── deepseek/                # Провайдер DeepSeek для OpenCode (kind: mixin, v3)
 ```
 
-### 2.1. Использование шаблонов (`sbxenv.yaml`)
+### 2.1. Описание китов (Kits Catalog)
+
+#### Workload-киты (основной агент и точка входа)
+* **`antigravity`** ([kits/antigravity](kits/antigravity/spec.yaml)) — базовый агент `agy` с патчем QNIX и моделью **Internet-Only Isolation**: открыт весь публичный интернет (`*`), а `localhost`, `host.docker.internal`, RFC 1918 LAN и метаданные облака строго заблокированы. Автоматически настраивает `GEMINI_API_KEY` (proxy-managed) и `mcp-gateway`.
+* **`antigravity-local`** ([kits/antigravity-local](kits/antigravity-local/spec.yaml)) — агент `agy` с доступом к локальным сервисам хоста: открыт публичный интернет (`*`) и `host.docker.internal`, при этом LAN (RFC 1918) и облачные метаданные остаются заблокированы. Дополнительно поднимает мост `127.0.0.1:9222 -> host.docker.internal:9222` и регистрирует MCP-сервер `chrome_devtools` (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) для встроенной команды `/browser` (порт настраивается через `CHROMIUM_CDP_PORT`).
+
+#### Mixin-киты (подключаются через `--kit` или `sbxenv.yaml`)
+* **`deep-research`** ([kits/deep-research](kits/deep-research/spec.yaml)) — подключает локальные контейнеры **SearXNG MCP** (`http://host.docker.internal:3000/mcp`) и **Crawl4AI** (`http://host.docker.internal:11235/mcp/sse` через stdio-мост `crawl4ai-mcp-bridge` с поддержкой `CRAWL4AI_API_TOKEN` и `sbx secret`), а также устанавливает инструкции `mcp-research.md` для Antigravity, OpenCode и Claude Code. Рекомендуется использовать в паре с `antigravity-local` (или `opencode` / `shell`).
+* **`math-labs`** ([kits/math-labs](kits/math-labs/spec.yaml)) — разворачивает Python-окружение в `~/.venv` с `jupyterlab`, `notebook`, `numpy`, `scipy`, `matplotlib`, `pandas`, `sympy`, `ipykernel` и ядром Jupyter.
+* **`rpi-edge-node`** ([kits/rpi-edge-node](kits/rpi-edge-node/spec.yaml)) — устанавливает стек edge-автоматизации (`ansible-core`, `ansible-lint`, `yamllint`, коллекцию `community.general`) и открывает доступ к `galaxy.ansible.com`, `pypi.org`, `proxy.golang.org`.
+* **`affine-mcp`** ([kits/affine-mcp](kits/affine-mcp/spec.yaml)) — устанавливает `affine-mcp-server` и регистрирует MCP-сервер `affine` для Antigravity и OpenCode.
+* **`media-operator`** ([kits/media-operator](kits/media-operator/spec.yaml)) — подключает контекст классификатора медиабиблиотек (Jellyfin/Plex) и открывает домены метаданных (IMDb, TMDb, TheTVDB, Wikipedia, OpenLibrary, MusicBrainz); работает в связке с вариантом образа `:media` (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`).
+* **`deepseek`** ([kits/deepseek](kits/deepseek/spec.yaml)) — включает провайдер DeepSeek в OpenCode (`api.deepseek.com`) с передачей `DEEPSEEK_API_KEY` через `.env` или `sbx secret` (без сохранения ключа в JSON-конфигах).
+
+### 2.2. Использование шаблонов (`sbxenv.yaml`)
 
 > [!WARNING]
 > **Не копируйте `sbxenv.yaml` в корень репозитория `antigravity-sbx-patched`!**
@@ -149,59 +176,70 @@ kits:
   - ./kits/math-labs
 ```
 
-### 2.2. Подключение Kits на лету
+### 2.3. Подключение Kits на лету (Published vs Local)
 
 Все киты в репозитории стандартизированы на **Docker Sandbox Kit Specification v3** (`# syntax=docker/sandbox-kit:3`), что гарантирует полную совместимость композиций в SBX без ошибок несовместимости версий (`cannot mix v3 kits with v1/v2 kits`).
 
-При создании или запуске песочницы можно подключать любые mixin-киты через флаг `--kit`:
+#### А. Опубликованные команды (через GHCR, без локального репозитория)
 
 ```bash
-# Создание песочницы с базовым китом Antigravity и миксином AFFiNE MCP (v3):
+# Antigravity (строгий) + AFFiNE MCP:
 sbx create --name merge "ghcr.io/retr0xcc/antigravity-kit:latest" /path/to/project \
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 
-# Или через обёртку ci/create-sandbox.sh (автоматически подхватывает ./.env через --env-file
-# и сам выбирает opencode для deepseek или antigravity-local для crawl4ai-searxng):
-./ci/create-sandbox.sh --name deep-research --kit crawl4ai-searxng /path/to/project --start
+# Antigravity (локальные сервисы + /browser CDP :9222) + Deep Research (SearXNG/Crawl4AI):
+sbx create --name deep-research \
+  --env-file /path/to/project/.env \
+  "ghcr.io/retr0xcc/antigravity-local-kit:latest" /path/to/project \
+  --kit ghcr.io/retr0xcc/deep-research-kit:latest
 
-# Подключение нескольких наборов одновременно:
+# Подключение нескольких миксинов одновременно:
 sbx create --name full-stack "ghcr.io/retr0xcc/antigravity-kit:latest" /path/to/project \
   --kit ghcr.io/retr0xcc/math-labs-kit:latest \
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 
-# Быстрый запуск агента shell с пропатченным шаблоном и mixin-китом:
+# Shell-агент с пропатченным образом и миксин-китом:
 sbx run shell . --template ghcr.io/retr0xcc/antigravity-sbx-patched:latest \
   --kit ghcr.io/retr0xcc/math-labs-kit:latest
 
-# Запуск OpenCode с миксин-китом AFFiNE MCP (автоконфигурация ~/.config/opencode/opencode.json):
-sbx run opencode . --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
-
-# Запуск OpenCode с несколькими китами одновременно (Math Labs + AFFiNE MCP):
+# OpenCode + AFFiNE MCP / Math Labs:
 sbx run opencode . \
   --kit ghcr.io/retr0xcc/math-labs-kit:latest \
   --kit ghcr.io/retr0xcc/affine-mcp-kit:latest
 
-# OpenCode + локальные SearXNG/Crawl4AI (кит сам ставит Node.js/npm и пишет mcp.servers для v2):
-sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
-  --env-file .env
+# OpenCode + Deep Research (SearXNG/Crawl4AI):
+sbx run opencode . --kit ghcr.io/retr0xcc/deep-research-kit:latest --env-file .env
 
-# Тот же запуск с явным токеном (для одноразовой проверки; не оставляйте токен в истории shell):
-sbx run opencode . --kit ghcr.io/retr0xcc/crawl4ai-searxng-kit:latest \
+# OpenCode + DeepSeek provider (ключ из .env):
+sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest --env-file .env
+```
+
+#### Б. Локальные команды (из клонированного репозитория)
+
+```bash
+# Через локальные пути ./kits/... без скачивания из GHCR:
+sbx create --name deep-research \
+  --env-file ./.env \
+  ./kits/antigravity-local /path/to/project \
+  --kit ./kits/deep-research
+
+# Через обёртку ci/create-sandbox.sh с флагом --local (автоматически подхватывает ./.env
+# и выбирает antigravity-local для deep-research или opencode для deepseek):
+./ci/create-sandbox.sh --local --name deep-research --kit deep-research /path/to/project --start
+
+# Локальный запуск OpenCode с несколькими миксинами:
+./ci/create-sandbox.sh --local --agent opencode --kit deep-research --kit deepseek /path/to/project --start
+
+# Одноразовая передача токена Crawl4AI через -e (не оставляйте токен в истории shell):
+sbx run opencode . --kit ./kits/deep-research \
   -e CRAWL4AI_API_TOKEN=... \
   -e SEARXNG_MCP_URL=http://host.docker.internal:3000/mcp
-
-# OpenCode + DeepSeek provider (ключ из .env, провайдер включается автоматически):
-sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest \
-  --env-file .env
-
-# Через обёртку: автоматически выбирает агент opencode и подхватывает ./.env:
-./ci/create-sandbox.sh --agent opencode --kit crawl4ai-searxng /path/to/project --start
 ```
 
 > [!NOTE]
 > Кит определяет схему OpenCode по `opencode --version`: для v2 пишется `mcp.servers.<name>` (`oauth:false` для `searxng`, `protocol:"legacy"` для `crawl4ai`, команда массивом и `{env:CRAWL4AI_API_TOKEN}` вместо литерального токена); для v1 сохраняется прямой `mcp.<name>`. Существующий `mcp-gateway` и прочие ключи не перезаписываются.
 
-### 2.3. Сетевая политика: доступ в Интернет без локальной сети (Internet-Only Isolation)
+### 2.4. Сетевая политика: доступ в Интернет без локальной сети (Internet-Only Isolation)
 
 Изолированным AI-агентам необходим доступ в публичный интернет (установка зависимостей `npm`, `pip`, `apt`, `cargo`, обращение к внешним API, git), при этом доступ к локальной сети хоста (`localhost`, LAN) и метаданным облака строго блокируется в целях безопасности.
 
@@ -224,7 +262,7 @@ sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest \
    # Или применение политики к конкретной песочнице:
    ./ci/init-network.sh --sandbox my-sandbox
 
-   # Разрешить локальный доступ к host.docker.internal (:3000/:11235 для crawl4ai-searxng), сохранив блокировку LAN/метаданных:
+   # Разрешить локальный доступ к host.docker.internal (:3000/:11235 для deep-research и :9222 для Chromium CDP), сохранив блокировку LAN/метаданных:
    ./ci/init-network.sh --allow-host-services
 
    # Проверка активных правил:
@@ -238,14 +276,14 @@ sbx run opencode . --kit ghcr.io/retr0xcc/deepseek-kit:latest \
    ```
 
 > [!NOTE]
-> Миксин `crawl4ai-searxng` добавляет `"*"` в runtime allow, поэтому доступен весь публичный интернет, а не только отдельные AI/package-хосты. Одновременно он добавляет deny для `*.local`, `*.lan`, `*.home.arpa`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), `169.254.0.0/16`, `fc00::/7` и `fe80::/10`: LAN и cloud metadata остаются заблокированными. Из-за семантики SBX «deny wins» нельзя одновременно разрешить `"*"` и оставить `host.docker.internal` только на портах 3000/11235, поэтому host gateway доступен на всех портах. Для строгой изоляции host-портов используйте MCP gateway или уберите `"*"` из политики. Install-фаза по-прежнему временно открывает зеркала Debian/DHI и npm для установки Node.js/npm и `mcp-remote`.
+> Миксин `deep-research` (и `antigravity-local`) добавляет `"*"` в runtime allow, поэтому доступен весь публичный интернет, а не только отдельные AI/package-хосты. Одновременно он добавляет deny для `*.local`, `*.lan`, `*.home.arpa`, RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), `169.254.0.0/16`, `fc00::/7` и `fe80::/10`: LAN и cloud metadata остаются заблокированными. Из-за семантики SBX «deny wins» нельзя одновременно разрешить `"*"` и оставить `host.docker.internal` только на портах 3000/11235/9222, поэтому host gateway доступен на всех портах. Для строгой изоляции host-портов используйте MCP gateway или уберите `"*"` из политики. Install-фаза по-прежнему временно открывает зеркала Debian/DHI и npm для установки Node.js/npm и MCP-пакетов.
 
 > [!IMPORTANT]
 > Если вы уже применяли глобальную политику `./ci/init-network.sh` без `--allow-host-services`, она может содержать deny для `host.docker.internal`/`localhost` и перекрыть доступ к локальным MCP. В этом случае используйте `./ci/init-network.sh --allow-host-services` или удалите соответствующие deny-правила.
 
-### 2.4. Кастомные Markdown-промпты китов (`kits/<kit>/prompts/*.md`)
+### 2.5. Кастомные Markdown-промпты китов (`kits/<kit>/prompts/*.md`)
 
-Любой кит может содержать кастомные инструкции в формате `.md` внутри директории `kits/<kit>/prompts/*.md` (например, `kits/crawl4ai-searxng/prompts/mcp-research.md`).
+Любой кит может содержать кастомные инструкции в формате `.md` внутри директории `kits/<kit>/prompts/*.md` (например, `kits/deep-research/prompts/mcp-research.md`).
 
 При создании песочницы с таким китом они автоматически устанавливаются нативным образом для каждого поддерживаемого агента:
 * **Google Antigravity (`agy`)**: плагин `~/.gemini/config/plugins/<kit>/` (`plugin.json` + `rules/AGENTS.md` для `always_on` без лишнего frontmatter; опциональный YAML frontmatter поддерживает `trigger: model_decision | glob | manual`, `description`, `globs`, а также `type: skill` -> `skills/<name>/SKILL.md`)
@@ -259,7 +297,7 @@ python3 ./ci/sync_prompts.py
 python3 ./ci/sync_prompts.py --check
 ```
 
-### 2.5. Диагностика китов и MCP
+### 2.6. Диагностика китов и MCP
 
 Startup-хуки выполняются при каждом старте контейнера, их вывод дописывается в лог:
 
@@ -269,14 +307,14 @@ sbx exec <sandbox> cat /var/log/sbx-kit-startup.log
 sbx exec -u root <sandbox> cat /var/log/sbx-kit-startup.log
 ```
 
-Хук `crawl4ai-searxng` идемпотентен и повторяется без `su`/sudo от пользователя песочницы. Диспетчер сам оборачивает команду в `su`, поэтому для повторного запуска готового хука удобнее root:
+Хук `deep-research` идемпотентен и повторяется без `su`/sudo от пользователя песочницы. Диспетчер сам оборачивает команду в `su`, поэтому для повторного запуска готового хука удобнее root:
 
 ```bash
 # Повторный запуск сгенерированного startup-хука:
-sbx exec -u root <sandbox> /etc/durable-startup.d/002-startup-crawl4ai-searxng/000-cmd.sh
+sbx exec -u root <sandbox> /etc/durable-startup.d/002-startup-deep-research/000-cmd.sh
 
 # Либо ручной helper от пользователя agent (без su):
-sbx cp ./kits/crawl4ai-searxng/setup.sh <sandbox>:/tmp/setup.sh
+sbx cp ./kits/deep-research/setup.sh <sandbox>:/tmp/setup.sh
 sbx exec <sandbox> bash /tmp/setup.sh
 ```
 
@@ -291,6 +329,7 @@ opencode debug config | jq '.mcp'   # resolved v2 config (токены реда�
 # В TUI: /mcps
 
 # Прямая проверка связи
+curl -fsS http://127.0.0.1:9222/json/version   # Chromium CDP (через мост antigravity-local)
 curl -fsS http://host.docker.internal:3000/health
 curl -fsS http://host.docker.internal:11235/health
 curl -fsS http://host.docker.internal:11235/mcp/schema \
@@ -299,6 +338,13 @@ curl -fsS http://host.docker.internal:11235/mcp/schema \
 
 > [!NOTE]
 > В OpenCode 2.4.x команда `opencode mcp list` может показать `No MCP servers configured` сразу после `opencode service restart` или в первые секунды загрузки, пока фоновый сервис не загрузил конфиг. Подождите несколько секунд и повторите; также помогает `/mcps` в TUI. Если список остаётся пустым, проверьте, что `opencode debug config` содержит `mcp.servers.searxng` и `mcp.servers.crawl4ai`.
+
+**Chromium CDP (`9222`) и `/browser` в `antigravity-local`.**
+1. На хосте запустите Chromium с remote debugging (флаг `--user-data-dir` обязателен на современных версиях):
+   ```bash
+   chromium --remote-debugging-port=9222 --user-data-dir="$HOME/.gemini/antigravity-browser-profile"
+   ```
+2. Внутри песочницы `antigravity-local` автоматически поднимает мост `127.0.0.1:9222 -> host.docker.internal:9222` и регистрирует MCP-сервер `chrome_devtools` (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) в `~/.gemini/config/mcp_config.json`, чтобы работала встроенная команда `/browser`. Порт можно переопределить через `CHROMIUM_CDP_PORT` (или отключить значением `0`).
 
 **Токен Crawl4AI.** Есть два варианта:
 1. `CRAWL4AI_API_TOKEN` в `.env` (или `-e`/`--env-file`) — простой путь; для OpenCode v2 в конфиг пишется `{env:CRAWL4AI_API_TOKEN}`, литеральный токен остаётся только в окружении.
