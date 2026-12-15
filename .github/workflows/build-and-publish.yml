@@ -291,7 +291,7 @@ jobs:
 
   prune-ghcr:
     needs: build-and-push
-    if: ${{ !cancelled() && (needs.build-and-push.outputs.should_build == 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ needs.build-and-push.result == 'success' && (needs.build-and-push.outputs.should_build == 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

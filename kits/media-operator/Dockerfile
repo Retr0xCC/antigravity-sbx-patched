@@ -6,8 +6,9 @@ USER root
 
 # Pre-bake lightweight inspection and muxing tools (no GPU drivers needed in sandbox)
 RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update; \
+    apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
         ffmpeg \
         mkvtoolnix \
         mediainfo \
