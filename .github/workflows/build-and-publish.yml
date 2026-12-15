@@ -28,10 +28,15 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/antigravity-sbx-patched
+  DEFAULT_BASE_IMAGE: docker.io/sbx/antigravity-image:latest
+  PINNED_1528_IMAGE: docker.io/sbx/antigravity-image:20261211-6ebceacf01903b57db212148dc476e460d6dccf0
+  PINNED_1528_DIGEST: sha256:5ba1769299eee6a56b7df5ec15ba0432edf510175b93f4571ac2032a1d1c67cb
 
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
     permissions:
       contents: read
       packages: write
@@ -52,7 +57,7 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAGS="${TAGS},${IMAGE_LOWER}:${{ github.ref_name }}"
           fi
-          BASE_IMAGE="${{ github.event.inputs.base_image || 'docker.io/sbx/antigravity-image:latest' }}"
+          BASE_IMAGE="${{ github.event.inputs.base_image || env.DEFAULT_BASE_IMAGE }}"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "image_lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
           echo "base_image=${BASE_IMAGE}" >> "$GITHUB_OUTPUT"
@@ -71,7 +76,7 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
         run: |
           FORCE_ARGS=""
-          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.force_build }}" = "true" ] || [ "${{ steps.meta.outputs.base_image }}" != "docker.io/sbx/antigravity-image:latest" ]; then
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.force_build }}" = "true" ] || [ "${{ steps.meta.outputs.base_image }}" != "${{ env.DEFAULT_BASE_IMAGE }}" ]; then
             FORCE_ARGS="--force"
           fi
           python3 ./ci/check_upstream.py \
@@ -106,7 +111,7 @@ jobs:
         if: |
           steps.check.outputs.should_build == 'true' &&
           steps.build_base.outcome == 'failure' &&
-          steps.meta.outputs.base_image == 'docker.io/sbx/antigravity-image:latest' &&
+          steps.meta.outputs.base_image == env.DEFAULT_BASE_IMAGE &&
           steps.check.outputs.published_digest != '' &&
           steps.check.outputs.published_digest != steps.check.outputs.upstream_digest
         run: |
@@ -117,7 +122,7 @@ jobs:
         if: |
           steps.check.outputs.should_build == 'true' &&
           steps.build_base.outcome == 'failure' &&
-          steps.meta.outputs.base_image == 'docker.io/sbx/antigravity-image:latest' &&
+          steps.meta.outputs.base_image == env.DEFAULT_BASE_IMAGE &&
           steps.check.outputs.published_digest != '' &&
           steps.check.outputs.published_digest != steps.check.outputs.upstream_digest
         uses: docker/build-push-action@v6
@@ -155,7 +160,42 @@ jobs:
           provenance: false
           build-args: |
             BASE_IMAGE=ghcr.io/${{ steps.meta.outputs.image_lower }}:latest
-          tags: ghcr.io/${{ steps.meta.outputs.image_lower }}:media
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.image_lower }}:media
+            ghcr.io/${{ steps.meta.outputs.image_lower }}:media-latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Docker image (stable 1.5.28)
+        if: steps.check.outputs.should_build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./ci/Dockerfile
+          pull: true
+          push: true
+          provenance: false
+          build-args: |
+            BASE_IMAGE=${{ env.PINNED_1528_IMAGE }}
+            UPSTREAM_DIGEST=${{ env.PINNED_1528_DIGEST }}
+            PATCHER_SHA=${{ steps.check.outputs.patcher_sha }}
+            MAX_AGY_VERSION=1.5.28
+          tags: ghcr.io/${{ steps.meta.outputs.image_lower }}:1.5.28
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and publish Media Operator Image (stable 1.5.28)
+        if: steps.check.outputs.should_build == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./kits/media-operator
+          file: ./kits/media-operator/Dockerfile
+          pull: true
+          push: true
+          provenance: false
+          build-args: |
+            BASE_IMAGE=ghcr.io/${{ steps.meta.outputs.image_lower }}:1.5.28
+          tags: ghcr.io/${{ steps.meta.outputs.image_lower }}:1.5.28-media
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -165,32 +205,34 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          KIT_TARGET="ghcr.io/${OWNER_LOWER}/antigravity-kit:latest"
-          DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:latest"
-          TAG_ARGS=("-t" "${KIT_TARGET}")
-          EXTRA_ARGS=""
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${{ github.ref_name }}"
-            TAG_ARGS+=("-t" "ghcr.io/${OWNER_LOWER}/antigravity-kit:${{ github.ref_name }}")
-            EXTRA_ARGS="--additional-tags ${{ github.ref_name }}"
-          fi
-          echo "==> Building and publishing Antigravity v3 workload kit via Buildx..."
-          docker buildx build "./kits/antigravity" \
-            -f "./kits/antigravity/spec.yaml" \
-            --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
-            "${TAG_ARGS[@]}" \
-            --push || {
-              echo "Warning: Direct buildx push failed, retrying via package_kit.py fallback..."
-              python3 ./ci/package_kit.py \
-                --spec ./kits/antigravity/spec.yaml \
-                --downstream-image "${DOWNSTREAM_IMG}" \
-                --target "${KIT_TARGET}" \
-                --fallback-repo "ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:kit" \
-                --username "${{ github.actor }}" \
-                --token "${{ secrets.GITHUB_TOKEN }}" \
-                ${EXTRA_ARGS} \
-                --push
-            }
+          for VARIANT in latest 1.5.28; do
+            KIT_TARGET="ghcr.io/${OWNER_LOWER}/antigravity-kit:${VARIANT}"
+            DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${VARIANT}"
+            TAG_ARGS=("-t" "${KIT_TARGET}")
+            EXTRA_ARGS=""
+            if [ "${VARIANT}" = "latest" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+              DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${{ github.ref_name }}"
+              TAG_ARGS+=("-t" "ghcr.io/${OWNER_LOWER}/antigravity-kit:${{ github.ref_name }}")
+              EXTRA_ARGS="--additional-tags ${{ github.ref_name }}"
+            fi
+            echo "==> Building and publishing Antigravity v3 workload kit (${VARIANT}) via Buildx..."
+            docker buildx build "./kits/antigravity" \
+              -f "./kits/antigravity/spec.yaml" \
+              --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
+              "${TAG_ARGS[@]}" \
+              --push || {
+                echo "Warning: Direct buildx push failed for ${VARIANT}, retrying via package_kit.py fallback..."
+                python3 ./ci/package_kit.py \
+                  --spec ./kits/antigravity/spec.yaml \
+                  --downstream-image "${DOWNSTREAM_IMG}" \
+                  --target "${KIT_TARGET}" \
+                  --fallback-repo "ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:kit" \
+                  --username "${{ github.actor }}" \
+                  --token "${{ secrets.GITHUB_TOKEN }}" \
+                  ${EXTRA_ARGS} \
+                  --push
+              }
+          done
 
       - name: Build and publish Antigravity Local Services Sandbox Kit (v3 Workload Kit)
         if: steps.check.outputs.should_build == 'true'
@@ -198,31 +240,33 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          KIT_TARGET="ghcr.io/${OWNER_LOWER}/antigravity-local-kit:latest"
-          DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:latest"
-          TAG_ARGS=("-t" "${KIT_TARGET}")
-          EXTRA_ARGS=""
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${{ github.ref_name }}"
-            TAG_ARGS+=("-t" "ghcr.io/${OWNER_LOWER}/antigravity-local-kit:${{ github.ref_name }}")
-            EXTRA_ARGS="--additional-tags ${{ github.ref_name }}"
-          fi
-          echo "==> Building and publishing Antigravity Local v3 workload kit via Buildx..."
-          docker buildx build "./kits/antigravity-local" \
-            -f "./kits/antigravity-local/spec.yaml" \
-            --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
-            "${TAG_ARGS[@]}" \
-            --push || {
-              echo "Warning: Direct buildx push failed, retrying via package_kit.py fallback..."
-              python3 ./ci/package_kit.py \
-                --spec ./kits/antigravity-local/spec.yaml \
-                --downstream-image "${DOWNSTREAM_IMG}" \
-                --target "${KIT_TARGET}" \
-                --username "${{ github.actor }}" \
-                --token "${{ secrets.GITHUB_TOKEN }}" \
-                ${EXTRA_ARGS} \
-                --push
-            }
+          for VARIANT in latest 1.5.28; do
+            KIT_TARGET="ghcr.io/${OWNER_LOWER}/antigravity-local-kit:${VARIANT}"
+            DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${VARIANT}"
+            TAG_ARGS=("-t" "${KIT_TARGET}")
+            EXTRA_ARGS=""
+            if [ "${VARIANT}" = "latest" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+              DOWNSTREAM_IMG="ghcr.io/${OWNER_LOWER}/antigravity-sbx-patched:${{ github.ref_name }}"
+              TAG_ARGS+=("-t" "ghcr.io/${OWNER_LOWER}/antigravity-local-kit:${{ github.ref_name }}")
+              EXTRA_ARGS="--additional-tags ${{ github.ref_name }}"
+            fi
+            echo "==> Building and publishing Antigravity Local v3 workload kit (${VARIANT}) via Buildx..."
+            docker buildx build "./kits/antigravity-local" \
+              -f "./kits/antigravity-local/spec.yaml" \
+              --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
+              "${TAG_ARGS[@]}" \
+              --push || {
+                echo "Warning: Direct buildx push failed for ${VARIANT}, retrying via package_kit.py fallback..."
+                python3 ./ci/package_kit.py \
+                  --spec ./kits/antigravity-local/spec.yaml \
+                  --downstream-image "${DOWNSTREAM_IMG}" \
+                  --target "${KIT_TARGET}" \
+                  --username "${{ github.actor }}" \
+                  --token "${{ secrets.GITHUB_TOKEN }}" \
+                  ${EXTRA_ARGS} \
+                  --push
+              }
+          done
 
       - name: Build and publish Mixin Kits
         if: steps.check.outputs.should_build == 'true'
@@ -237,13 +281,33 @@ jobs:
               --push || echo "Warning: Could not push ${kit}-kit directly (requires package write permissions)"
           done
 
-      - name: Prune old untagged GHCR versions
-        if: steps.check.outputs.should_build == 'true'
+  prune-ghcr:
+    needs: build-and-push
+    if: ${{ !cancelled() && (needs.build-and-push.outputs.should_build == 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - antigravity-sbx-patched
+          - antigravity-kit
+          - antigravity-local-kit
+          - media-operator-kit
+          - deep-research-kit
+          - math-labs-kit
+          - rpi-edge-node-kit
+          - affine-mcp-kit
+          - deepseek-kit
+    steps:
+      - name: Prune untagged GHCR versions for ${{ matrix.package }}
         continue-on-error: true
         uses: actions/delete-package-versions@v5
         with:
-          package-name: 'antigravity-sbx-patched'
+          package-name: ${{ matrix.package }}
           package-type: 'container'
           delete-only-untagged-versions: 'true'
-          min-versions-to-keep: '5'
+          min-versions-to-keep: '0'
           token: ${{ secrets.GITHUB_TOKEN }}

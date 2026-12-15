@@ -16,7 +16,7 @@
 ### 1.1. Key Highlights & Build Features
 
 * **Pre-Baked QNIX Patch**: Eligibility patch ([QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher)) is applied and verified at build time (`manager.py status cli -> status: patched`).
-* **Auto-Update Lockdown**: The executable `/home/agent/.local/bin/agy` is made read-only (`chmod 0555`), and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is enforced.
+* **Auto-Update Lockdown & Stable `1.5.28` Tag**: The executable `/home/agent/.local/bin/agy` is made read-only (`chmod 0555`), and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is enforced. Alongside `:latest`, a pinned stable `:1.5.28` variant (`MAX_AGY_VERSION=1.5.28`) is published.
 
 > [!IMPORTANT]
 > ⚠️ **Network Policies & Isolation**: Sandboxes enforce an **Internet-Only Isolation** model — outbound public Internet is fully permitted (package managers, APIs, git), while access to host services (`localhost`), local networks (LAN), and cloud metadata is strictly denied. See [Section 2.4. Network Policy: Internet-Only Isolation](#24-network-policy-internet-only-isolation-local-network-blocked) for detailed strategy and rules.
@@ -28,11 +28,13 @@
 Artifacts are automatically published to **GitHub Packages (GHCR)**:
 
 * **Container Images**:
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — minimal base image (agy + patch)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` — specialized media pipeline image (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — latest base image (built from `sbx/antigravity-image:latest`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28` — pinned stable image with CLI `1.5.28`
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — media pipeline variant of `:latest` (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28-media` — media pipeline variant of `:1.5.28`
 * **Sandbox Kits (OCI Artifacts)**:
-  - `ghcr.io/retr0xcc/antigravity-kit:latest` — strict Internet-Only workload kit
-  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload kit allowing host services (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP for `/browser`)
+  - `ghcr.io/retr0xcc/antigravity-kit:latest` (and `:1.5.28`) — strict Internet-Only workload kit
+  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` (and `:1.5.28`) — workload kit allowing host services (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP for `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — local web search & scraping mixin (SearXNG + Crawl4AI)
   - Mixins also published: `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
@@ -87,7 +89,7 @@ docker run -it --rm \
 
 ### 1.3. Building the Image Yourself
 
-Downstream build directly from `sbx/antigravity-image:latest` with strict patch validation (build halts if the patch fails):
+Downstream build from `sbx/antigravity-image:latest` (plus a separate stable `:1.5.28` build from `20261211-6ebceacf01903b57db212148dc476e460d6dccf0` with `MAX_AGY_VERSION=1.5.28`) with strict patch validation (build halts if the patch fails):
 
 ```bash
 # Via build helper (builds base image and media variant)

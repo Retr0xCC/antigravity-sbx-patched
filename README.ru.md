@@ -16,7 +16,7 @@
 ### 1.1. Особенности сборки и образа
 
 * **Встроенный QNIX Patch**: патч ([QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher)) применен и валидирован на этапе сборки (`manager.py status cli -> status: patched`).
-* **Блокировка автообновлений**: бинарник `/home/agent/.local/bin/agy` зафиксирован (`chmod 0555`), установлена переменная `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
+* **Блокировка автообновлений и стабильный тег `1.5.28`**: бинарник `/home/agent/.local/bin/agy` зафиксирован (`chmod 0555`), установлена переменная `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Наряду с `:latest` публикуется закреплённый стабильный вариант `:1.5.28` (`MAX_AGY_VERSION=1.5.28`).
 
 > [!IMPORTANT]
 > ⚠️ **Сетевые политики и изоляция**: в песочницах используется модель **Internet-Only Isolation** — агенту разрешен полный исходящий доступ в публичный Интернет (установка пакетов, внешний трафик, git), но строго заблокирован доступ к хосту (`localhost`), локальной сети (LAN) и метаданным облачных платформ. Подробное описание стратегии и правил см. в [разделе 2.4. Сетевая политика: доступ в Интернет без локальной сети](#24-сетевая-политика-доступ-в-интернет-без-локальной-сети-internet-only-isolation).
@@ -28,11 +28,13 @@
 Артефакты автоматически публикуются в **GitHub Packages (GHCR)**:
 
 * **Контейнерные образы**:
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — минимальный базовый образ (только agy + patch)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` — специализированный образ для медиа-пайплайнов (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — актуальный базовый образ (на базе `sbx/antigravity-image:latest`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28` — закреплённый стабильный образ с CLI `1.5.28`
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — медиа-вариант актуального образа (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28-media` — медиа-вариант стабильного образа `1.5.28`
 * **Sandbox Kits (OCI-артефакты)**:
-  - `ghcr.io/retr0xcc/antigravity-kit:latest` — базовый workload-кит (строгий Internet-Only)
-  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
+  - `ghcr.io/retr0xcc/antigravity-kit:latest` (и `:1.5.28`) — базовый workload-кит (строгий Internet-Only)
+  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` (и `:1.5.28`) — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — миксин локального веб-поиска и скрейпинга (SearXNG + Crawl4AI)
   - Также доступны миксины `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
@@ -87,7 +89,7 @@ docker run -it --rm \
 
 ### 1.3. Самостоятельная сборка
 
-Сборка происходит downstream из `sbx/antigravity-image:latest` со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
+Сборка происходит downstream из `sbx/antigravity-image:latest` (и отдельно для стабильного тега `:1.5.28` из `20261211-6ebceacf01903b57db212148dc476e460d6dccf0` с проверкой `MAX_AGY_VERSION=1.5.28`) со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
 
 ```bash
 # Через сборочный скрипт (собирает базовый образ и media-версию)
