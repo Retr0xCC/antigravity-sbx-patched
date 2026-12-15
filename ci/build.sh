@@ -76,7 +76,10 @@ echo "==> Building and tagging downstream Antigravity Sandbox Kit (v3)..."
 "${DOCKER_CMD}" buildx build \
     "${ROOT_DIR}/kits/antigravity" \
     -f "${ROOT_DIR}/kits/antigravity/spec.yaml" \
+    --build-arg baseImage="${IMAGE_TAG}" \
     --build-arg BASE_IMAGE="${IMAGE_TAG}" \
+    --provenance=false \
+    --sbom=false \
     -t "ghcr.io/retr0xcc/antigravity-kit:latest"
 
 echo "==> Packaging downstream Antigravity Sandbox Kit (OCI layout)..."
@@ -89,7 +92,10 @@ echo "==> Building and tagging downstream Antigravity Local Sandbox Kit (v3)..."
 "${DOCKER_CMD}" buildx build \
     "${ROOT_DIR}/kits/antigravity-local" \
     -f "${ROOT_DIR}/kits/antigravity-local/spec.yaml" \
+    --build-arg baseImage="${IMAGE_TAG}" \
     --build-arg BASE_IMAGE="${IMAGE_TAG}" \
+    --provenance=false \
+    --sbom=false \
     -t "ghcr.io/retr0xcc/antigravity-local-kit:latest"
 
 echo "==> Packaging downstream Antigravity Local Sandbox Kit (OCI layout)..."

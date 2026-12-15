@@ -218,7 +218,10 @@ jobs:
             echo "==> Building and publishing Antigravity v3 workload kit (${VARIANT}) via Buildx..."
             docker buildx build "./kits/antigravity" \
               -f "./kits/antigravity/spec.yaml" \
+              --build-arg baseImage="${DOWNSTREAM_IMG}" \
               --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
+              --provenance=false \
+              --sbom=false \
               "${TAG_ARGS[@]}" \
               --push || {
                 echo "Warning: Direct buildx push failed for ${VARIANT}, retrying via package_kit.py fallback..."
@@ -253,7 +256,10 @@ jobs:
             echo "==> Building and publishing Antigravity Local v3 workload kit (${VARIANT}) via Buildx..."
             docker buildx build "./kits/antigravity-local" \
               -f "./kits/antigravity-local/spec.yaml" \
+              --build-arg baseImage="${DOWNSTREAM_IMG}" \
               --build-arg BASE_IMAGE="${DOWNSTREAM_IMG}" \
+              --provenance=false \
+              --sbom=false \
               "${TAG_ARGS[@]}" \
               --push || {
                 echo "Warning: Direct buildx push failed for ${VARIANT}, retrying via package_kit.py fallback..."
@@ -277,6 +283,8 @@ jobs:
             echo "==> Building and publishing mixin kit ${kit}..."
             docker buildx build "./kits/${kit}" \
               -f "./kits/${kit}/spec.yaml" \
+              --provenance=false \
+              --sbom=false \
               -t "ghcr.io/${OWNER_LOWER}/${kit}-kit:latest" \
               --push || echo "Warning: Could not push ${kit}-kit directly (requires package write permissions)"
           done
@@ -288,26 +296,24 @@ jobs:
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - antigravity-sbx-patched
-          - antigravity-kit
-          - antigravity-local-kit
-          - media-operator-kit
-          - deep-research-kit
-          - math-labs-kit
-          - rpi-edge-node-kit
-          - affine-mcp-kit
-          - deepseek-kit
     steps:
-      - name: Prune untagged GHCR versions for ${{ matrix.package }}
-        continue-on-error: true
-        uses: actions/delete-package-versions@v5
-        with:
-          package-name: ${{ matrix.package }}
-          package-type: 'container'
-          delete-only-untagged-versions: 'true'
-          min-versions-to-keep: '0'
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prune orphaned untagged GHCR container versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          python3 ./ci/prune_ghcr.py \
+            --owner "${{ github.repository_owner }}" \
+            --packages \
+              antigravity-sbx-patched \
+              antigravity-kit \
+              antigravity-local-kit \
+              media-operator-kit \
+              deep-research-kit \
+              math-labs-kit \
+              rpi-edge-node-kit \
+              affine-mcp-kit \
+              deepseek-kit
