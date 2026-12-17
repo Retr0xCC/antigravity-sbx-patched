@@ -7,7 +7,7 @@
 **Общее (лежит в host-mount `/home/agent/.antigravity-shared`):**
 - `~/.config/antigravity/` (`credential-user-scope`) — прилинковано как директория
 - `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` и `antigravity-oauth-token-unified-session` — OAuth-сессия `agy`
-- `~/.gemini/antigravity-cli/jetski_state.pbtxt` и `installation_id` — пройденный онбординг и миграции
+- `~/.gemini/antigravity-cli/jetski_state.pbtxt`, `installation_id`, `cache/onboarding.json` и `cache/nux_state.json` — пройденный онбординг (выбор темы/политика конфиденциальности) и миграции
 - `~/.gemini/antigravity-cli/settings.json` — `colorScheme`, `model`, `verbosity`, `editorMode`, `trustedWorkspaces` и т.д. *(ключ `modelProvider` автоматически исключается из общего файла и выставляется локально в каждой песочнице в зависимости от `GEMINI_API_KEY`)*
 - `~/.gemini/config/config.json` — настройки плагинов
 

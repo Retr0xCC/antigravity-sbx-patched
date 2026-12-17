@@ -53,6 +53,8 @@ capabilities:
                 ("antigravity-cli/settings.json", ".gemini/antigravity-cli/settings.json", 0o600, "settings"),
                 ("antigravity-cli/jetski_state.pbtxt", ".gemini/antigravity-cli/jetski_state.pbtxt", 0o600, "raw"),
                 ("antigravity-cli/installation_id", ".gemini/antigravity-cli/installation_id", 0o644, "raw"),
+                ("antigravity-cli/cache/onboarding.json", ".gemini/antigravity-cli/cache/onboarding.json", 0o600, "json"),
+                ("antigravity-cli/cache/nux_state.json", ".gemini/antigravity-cli/cache/nux_state.json", 0o600, "json"),
                 ("antigravity-cli/antigravity-oauth-token-unified", ".gemini/antigravity-cli/antigravity-oauth-token-unified", 0o600, "raw"),
                 ("antigravity-cli/antigravity-oauth-token-unified-session", ".gemini/antigravity-cli/antigravity-oauth-token-unified-session", 0o600, "session_marker"),
                 ("gemini-config/config.json", ".gemini/config/config.json", 0o600, "json"),
@@ -61,10 +63,10 @@ capabilities:
 
             def ensure_dirs():
                 os.makedirs(SHARED_ROOT, mode=0o700, exist_ok=True)
-                for sub in ("antigravity-cli", "gemini-config", "config-antigravity"):
+                for sub in ("antigravity-cli", "antigravity-cli/cache", "gemini-config", "config-antigravity"):
                     os.makedirs(os.path.join(SHARED_ROOT, sub), mode=0o700, exist_ok=True)
                 os.makedirs(os.path.join(HOME, ".config"), mode=0o700, exist_ok=True)
-                os.makedirs(os.path.join(HOME, ".gemini", "antigravity-cli"), mode=0o755, exist_ok=True)
+                os.makedirs(os.path.join(HOME, ".gemini", "antigravity-cli", "cache"), mode=0o755, exist_ok=True)
                 os.makedirs(os.path.join(HOME, ".gemini", "config"), mode=0o755, exist_ok=True)
 
 
@@ -395,6 +397,6 @@ capabilities:
     config:
       content: |
         Shared Antigravity auth & settings mixin is active (`/home/agent/.antigravity-shared`).
-        - Shared across sandboxes: Google OAuth credentials (`antigravity-oauth-token-unified`, `~/.config/antigravity/credential-user-scope`), onboarding state (`jetski_state.pbtxt`), `settings.json` (except `modelProvider` which remains per-sandbox based on `GEMINI_API_KEY`), and `~/.gemini/config/config.json`.
+        - Shared across sandboxes: Google OAuth credentials (`antigravity-oauth-token-unified`, `~/.config/antigravity/credential-user-scope`), onboarding state (`cache/onboarding.json`, `cache/nux_state.json`, `jetski_state.pbtxt`), `settings.json` (except `modelProvider` which remains per-sandbox based on `GEMINI_API_KEY`), and `~/.gemini/config/config.json`.
         - Isolated per sandbox: `conversations/`, `conversation_summaries.db`, `brain/`, `mcp_config.json`, `plugins/`, and logs.
         - Run `agy-shared-sync status` to inspect shared state, or `agy-shared-sync push` / `pull` to force synchronization.
