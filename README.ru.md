@@ -34,6 +34,7 @@
   - `ghcr.io/retr0xcc/antigravity-kit:latest` — базовый workload-кит (строгий Internet-Only)
   - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — миксин локального веб-поиска и скрейпинга (SearXNG + Crawl4AI)
+  - `ghcr.io/retr0xcc/antigravity-shared-kit:latest` — миксин общих OAuth-кук (`agy login`), онбординга и `settings.json` между песочницами
   - Также доступны миксины `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
 #### В Docker Sandboxes (SBX)

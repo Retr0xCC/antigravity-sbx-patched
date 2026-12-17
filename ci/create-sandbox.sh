@@ -22,6 +22,7 @@ WORKLOAD=""
 SOURCE_MODE="published"
 AUTO_START="false"
 DRY_RUN="false"
+SHARED_AUTH="auto"
 KITS=()
 EXTRA_ARGS=()
 
@@ -47,6 +48,8 @@ Options:
                             'deep-research')
     --local                 Use local ./kits/<name> paths instead of GHCR images
     --published             Use published ${OWNER_REPO}/*-kit:latest images (default)
+    --shared                Attach the antigravity-shared kit (default for Antigravity workloads)
+    --no-shared             Do not attach antigravity-shared (fully isolated auth/settings)
     --env-file <path>       Path to .env file (default: ${ROOT_DIR}/.env)
     --start                 Create and immediately attach using 'sbx run' instead of 'sbx create'
     --dry-run               Print the resolved sbx command without executing it
@@ -111,6 +114,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --published)
             SOURCE_MODE="published"
+            shift
+            ;;
+        --shared)
+            SHARED_AUTH="true"
+            shift
+            ;;
+        --no-shared)
+            SHARED_AUTH="false"
             shift
             ;;
         --env-file)
@@ -196,6 +207,19 @@ fi
 
 WORKLOAD_REF="$(resolve_workload_ref "${WORKLOAD}")"
 
+if [[ "${SHARED_AUTH}" == "true" ]] || { [[ "${SHARED_AUTH}" == "auto" ]] && [[ "${WORKLOAD}" == "antigravity" || "${WORKLOAD}" == "antigravity-local" || "${WORKLOAD}" == *"antigravity-kit"* || "${WORKLOAD}" == *"antigravity-local-kit"* ]]; }; then
+    has_shared="false"
+    for k in ${KITS[@]+"${KITS[@]}"}; do
+        if [[ "${k}" == *"antigravity-shared"* ]]; then
+            has_shared="true"
+            break
+        fi
+    done
+    if [[ "${has_shared}" == "false" ]]; then
+        KITS+=("antigravity-shared")
+    fi
+fi
+
 SUBCMD="create"
 if [[ "${AUTO_START}" == "true" ]]; then
     SUBCMD="run"
@@ -230,6 +254,10 @@ if [[ "${SOURCE_MODE}" == "local" ]] && command -v python3 >/dev/null 2>&1; then
     if ! python3 "${ROOT_DIR}/ci/sync_prompts.py" --check >/dev/null 2>&1; then
         echo "Warning: local kit prompts are out of sync with spec.yaml; run 'python3 ./ci/sync_prompts.py' before launching." >&2
     fi
+fi
+
+if [[ "${SOURCE_MODE}" == "local" ]] && [[ -z "${SBX_KIT_BUILDER:-}" ]] && ! docker buildx version >/dev/null 2>&1; then
+    export SBX_KIT_BUILDER=sandbox
 fi
 
 echo "==> Executing: ${CMD[*]}"

@@ -14,6 +14,7 @@ sandboxOptions:
   cpus: 4
 
 kits:
+  - ghcr.io/retr0xcc/antigravity-shared-kit:latest
   - ghcr.io/retr0xcc/deep-research-kit:latest
 
 env:

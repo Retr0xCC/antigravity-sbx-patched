@@ -34,6 +34,7 @@ Artifacts are automatically published to **GitHub Packages (GHCR)**:
   - `ghcr.io/retr0xcc/antigravity-kit:latest` — strict Internet-Only workload kit
   - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload kit allowing host services (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP for `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — local web search & scraping mixin (SearXNG + Crawl4AI)
+  - `ghcr.io/retr0xcc/antigravity-shared-kit:latest` — shared OAuth session/cookies (`agy login`), onboarding, and `settings.json` across sandboxes
   - Mixins also published: `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
 #### Running in Docker Sandboxes (SBX)

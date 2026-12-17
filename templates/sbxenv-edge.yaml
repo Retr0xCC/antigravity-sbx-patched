@@ -9,6 +9,7 @@ sandboxOptions:
   cpus: 4
 
 kits:
+  - ghcr.io/retr0xcc/antigravity-shared-kit:latest
   - ghcr.io/retr0xcc/rpi-edge-node-kit:latest
 
 env:

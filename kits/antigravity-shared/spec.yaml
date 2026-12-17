@@ -1,0 +1,400 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
+schemaVersion: "3"
+displayName: Google Antigravity Shared Auth & Settings
+author: "Retr0xCC <retr0xcc@proton.me>"
+description: Shares Antigravity CLI OAuth session/cookies, onboarding state, and settings.json across sandboxes using com.docker.sandbox/host-mount@1 while keeping per-sandbox conversations and caches isolated.
+sourceUrl: https://github.com/retr0xcc/antigravity-sbx-patched
+version: "1.0.0"
+licenses:
+  - LicenseRef-Proprietary
+
+kind: mixin
+
+requires:
+  - deb/jq
+
+capabilities:
+  - type: com.docker.sandbox/host-mount@1
+    config:
+      path: /home/agent/.antigravity-shared
+      mode: "0700"
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: |
+            set -eu
+            if ! command -v python3 >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends python3
+            fi
+            cat > /usr/local/bin/agy-shared-sync <<'__AGY_SHARED_SYNC__'
+            #!/usr/bin/env python3
+            """Bidirectional sync for shared Antigravity CLI auth/cookies and settings."""
+
+            import hashlib
+            import json
+            import os
+            import shutil
+            import sys
+            import tempfile
+            import time
+
+            HOME = os.path.expanduser("~")
+            SHARED_ROOT = os.environ.get("AGY_SHARED_DIR", "/home/agent/.antigravity-shared")
+            STATE_FILE = "/tmp/.agy-shared-sync-hashes.json"
+            LOCK_FILE = os.path.join(SHARED_ROOT, ".sync.lock")
+
+            # (rel_shared_path, rel_home_path, mode, kind)
+            # kind: "settings" | "json" | "raw" | "session_marker"
+            SYNC_ITEMS = [
+                ("antigravity-cli/settings.json", ".gemini/antigravity-cli/settings.json", 0o600, "settings"),
+                ("antigravity-cli/jetski_state.pbtxt", ".gemini/antigravity-cli/jetski_state.pbtxt", 0o600, "raw"),
+                ("antigravity-cli/installation_id", ".gemini/antigravity-cli/installation_id", 0o644, "raw"),
+                ("antigravity-cli/antigravity-oauth-token-unified", ".gemini/antigravity-cli/antigravity-oauth-token-unified", 0o600, "raw"),
+                ("antigravity-cli/antigravity-oauth-token-unified-session", ".gemini/antigravity-cli/antigravity-oauth-token-unified-session", 0o600, "session_marker"),
+                ("gemini-config/config.json", ".gemini/config/config.json", 0o600, "json"),
+            ]
+
+
+            def ensure_dirs():
+                os.makedirs(SHARED_ROOT, mode=0o700, exist_ok=True)
+                for sub in ("antigravity-cli", "gemini-config", "config-antigravity"):
+                    os.makedirs(os.path.join(SHARED_ROOT, sub), mode=0o700, exist_ok=True)
+                os.makedirs(os.path.join(HOME, ".config"), mode=0o700, exist_ok=True)
+                os.makedirs(os.path.join(HOME, ".gemini", "antigravity-cli"), mode=0o755, exist_ok=True)
+                os.makedirs(os.path.join(HOME, ".gemini", "config"), mode=0o755, exist_ok=True)
+
+
+            def link_config_antigravity():
+                """Keep ~/.config/antigravity as a directory symlink so atomic writes land on shared storage."""
+                local_dir = os.path.join(HOME, ".config", "antigravity")
+                shared_dir = os.path.join(SHARED_ROOT, "config-antigravity")
+                if os.path.islink(local_dir):
+                    if os.readlink(local_dir) == shared_dir:
+                        return
+                    os.unlink(local_dir)
+                elif os.path.isdir(local_dir):
+                    for entry in os.listdir(local_dir):
+                        src = os.path.join(local_dir, entry)
+                        dst = os.path.join(shared_dir, entry)
+                        if not os.path.exists(dst) and os.path.isfile(src):
+                            shutil.copy2(src, dst)
+                            os.chmod(dst, 0o600)
+                    shutil.rmtree(local_dir)
+                elif os.path.exists(local_dir):
+                    os.unlink(local_dir)
+                os.symlink(shared_dir, local_dir)
+
+
+            def atomic_write_bytes(path: str, data: bytes, mode: int):
+                parent = os.path.dirname(path)
+                os.makedirs(parent, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=parent)
+                try:
+                    os.write(fd, data)
+                    os.fchmod(fd, mode)
+                    os.close(fd)
+                    os.replace(tmp, path)
+                except Exception:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+                    if os.path.exists(tmp):
+                        os.unlink(tmp)
+                    raise
+
+
+            def read_bytes(path: str) -> bytes | None:
+                try:
+                    with open(path, "rb") as f:
+                        return f.read()
+                except OSError:
+                    return None
+
+
+            def normalize_settings(raw: bytes, strip_model_provider: bool) -> tuple[bytes, str] | None:
+                try:
+                    obj = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    return None
+                if not isinstance(obj, dict):
+                    return None
+                canonical_obj = dict(obj)
+                canonical_obj.pop("modelProvider", None)
+                canonical_hash = hashlib.sha256(
+                    json.dumps(canonical_obj, sort_keys=True).encode("utf-8")
+                ).hexdigest()
+                if strip_model_provider:
+                    out_obj = canonical_obj
+                else:
+                    out_obj = dict(canonical_obj)
+                    if os.environ.get("SBX_CRED_GOOGLE_MODE", "none") == "apikey":
+                        out_obj["modelProvider"] = "gemini"
+                out_bytes = (json.dumps(out_obj, indent=2) + "\n").encode("utf-8")
+                return out_bytes, canonical_hash
+
+
+            def content_hash(raw: bytes | None, kind: str) -> str | None:
+                if raw is None:
+                    return None
+                if kind == "settings":
+                    res = normalize_settings(raw, strip_model_provider=True)
+                    return res[1] if res else None
+                if kind == "json":
+                    try:
+                        obj = json.loads(raw.decode("utf-8"))
+                    except Exception:
+                        return None
+                    if not isinstance(obj, dict):
+                        return None
+                    return hashlib.sha256(json.dumps(obj, sort_keys=True).encode("utf-8")).hexdigest()
+                if kind == "raw" and len(raw) == 0:
+                    return None
+                return hashlib.sha256(raw).hexdigest()
+
+
+            def is_meaningful(raw: bytes | None, kind: str, shared_pair_exists: bool = False) -> bool:
+                if raw is None:
+                    return False
+                if kind == "settings":
+                    try:
+                        obj = json.loads(raw.decode("utf-8"))
+                        if not isinstance(obj, dict):
+                            return False
+                        obj_no_mp = {k: v for k, v in obj.items() if k != "modelProvider"}
+                        return len(obj_no_mp) > 0
+                    except Exception:
+                        return False
+                if kind == "json":
+                    try:
+                        obj = json.loads(raw.decode("utf-8"))
+                        return isinstance(obj, dict) and len(obj) > 0
+                    except Exception:
+                        return False
+                if kind == "session_marker":
+                    return shared_pair_exists or len(raw) > 0
+                return len(raw) > 0
+
+
+            def load_state() -> dict:
+                try:
+                    with open(STATE_FILE, "r", encoding="utf-8") as f:
+                        return json.load(f)
+                except Exception:
+                    return {}
+
+
+            def save_state(state: dict):
+                atomic_write_bytes(STATE_FILE, json.dumps(state, indent=2).encode("utf-8"), 0o600)
+
+
+            def pull_item(shared_path: str, local_path: str, mode: int, kind: str) -> str | None:
+                raw = read_bytes(shared_path)
+                if raw is None:
+                    return None
+                if kind == "settings":
+                    norm = normalize_settings(raw, strip_model_provider=False)
+                    if not norm:
+                        return None
+                    out_bytes, chash = norm
+                    atomic_write_bytes(local_path, out_bytes, mode)
+                    return chash
+                chash = content_hash(raw, kind)
+                if chash is None:
+                    return None
+                atomic_write_bytes(local_path, raw, mode)
+                return chash
+
+
+            def push_item(local_path: str, shared_path: str, mode: int, kind: str) -> str | None:
+                raw = read_bytes(local_path)
+                if raw is None:
+                    return None
+                if kind == "settings":
+                    norm = normalize_settings(raw, strip_model_provider=True)
+                    if not norm:
+                        return None
+                    out_bytes, chash = norm
+                    atomic_write_bytes(shared_path, out_bytes, mode)
+                    return chash
+                chash = content_hash(raw, kind)
+                if chash is None:
+                    return None
+                atomic_write_bytes(shared_path, raw, mode)
+                return chash
+
+
+            def cmd_startup():
+                ensure_dirs()
+                link_config_antigravity()
+                state = {}
+                token_in_shared = os.path.exists(
+                    os.path.join(SHARED_ROOT, "antigravity-cli/antigravity-oauth-token-unified")
+                )
+                for rel_s, rel_l, mode, kind in SYNC_ITEMS:
+                    sp = os.path.join(SHARED_ROOT, rel_s)
+                    lp = os.path.join(HOME, rel_l)
+                    s_raw = read_bytes(sp)
+                    l_raw = read_bytes(lp)
+                    s_ok = is_meaningful(s_raw, kind, shared_pair_exists=token_in_shared)
+                    l_ok = is_meaningful(l_raw, kind, shared_pair_exists=os.path.exists(
+                        os.path.join(HOME, ".gemini/antigravity-cli/antigravity-oauth-token-unified")
+                    ))
+                    if s_ok:
+                        h = pull_item(sp, lp, mode, kind)
+                        if h:
+                            state[rel_s] = h
+                    elif l_ok:
+                        h = push_item(lp, sp, mode, kind)
+                        if h:
+                            state[rel_s] = h
+                save_state(state)
+
+
+            def cmd_sync_tick(direction: str = "auto"):
+                ensure_dirs()
+                state = load_state()
+                changed = False
+                token_in_shared = os.path.exists(
+                    os.path.join(SHARED_ROOT, "antigravity-cli/antigravity-oauth-token-unified")
+                )
+                token_in_local = os.path.exists(
+                    os.path.join(HOME, ".gemini/antigravity-cli/antigravity-oauth-token-unified")
+                )
+                for rel_s, rel_l, mode, kind in SYNC_ITEMS:
+                    sp = os.path.join(SHARED_ROOT, rel_s)
+                    lp = os.path.join(HOME, rel_l)
+                    s_raw = read_bytes(sp)
+                    l_raw = read_bytes(lp)
+                    s_hash = content_hash(s_raw, kind)
+                    l_hash = content_hash(l_raw, kind)
+                    known = state.get(rel_s)
+
+                    if direction == "pull":
+                        if is_meaningful(s_raw, kind, shared_pair_exists=token_in_shared):
+                            h = pull_item(sp, lp, mode, kind)
+                            if h and h != known:
+                                state[rel_s] = h
+                                changed = True
+                        continue
+
+                    if direction == "push":
+                        if is_meaningful(l_raw, kind, shared_pair_exists=token_in_local):
+                            h = push_item(lp, sp, mode, kind)
+                            if h and h != known:
+                                state[rel_s] = h
+                                changed = True
+                        continue
+
+                    # Bidirectional auto mode:
+                    # 1) Local changed since last sync -> push local to shared
+                    if l_hash is not None and l_hash != known and is_meaningful(
+                        l_raw, kind, shared_pair_exists=token_in_local
+                    ):
+                        # If shared ALSO changed concurrently, prefer whichever has newer mtime
+                        push_it = True
+                        if s_hash is not None and s_hash != known and s_hash != l_hash:
+                            try:
+                                if os.stat(sp).st_mtime_ns > os.stat(lp).st_mtime_ns:
+                                    push_it = False
+                            except OSError:
+                                pass
+                        if push_it:
+                            h = push_item(lp, sp, mode, kind)
+                            if h:
+                                state[rel_s] = h
+                                changed = True
+                                continue
+
+                    # 2) Shared changed since last sync -> pull shared to local
+                    if s_hash is not None and s_hash != known and s_hash != l_hash and is_meaningful(
+                        s_raw, kind, shared_pair_exists=token_in_shared
+                    ):
+                        h = pull_item(sp, lp, mode, kind)
+                        if h:
+                            state[rel_s] = h
+                            changed = True
+
+                if changed:
+                    save_state(state)
+
+
+            def cmd_watch():
+                pid_file = "/tmp/.agy-shared-sync.pid"
+                try:
+                    with open(pid_file, "r", encoding="utf-8") as f:
+                        old_pid = int(f.read().strip())
+                    if old_pid != os.getpid():
+                        os.kill(old_pid, 0)
+                        return  # watcher already running
+                except Exception:
+                    pass
+                atomic_write_bytes(pid_file, f"{os.getpid()}\n".encode("utf-8"), 0o644)
+                while True:
+                    try:
+                        cmd_sync_tick("auto")
+                    except Exception:
+                        pass
+                    time.sleep(2)
+
+
+            def cmd_status():
+                print(f"SHARED_ROOT: {SHARED_ROOT} (exists={os.path.isdir(SHARED_ROOT)})")
+                link_path = os.path.join(HOME, ".config", "antigravity")
+                print(f"~/.config/antigravity -> {os.readlink(link_path) if os.path.islink(link_path) else 'NOT A SYMLINK'}")
+                for rel_s, rel_l, _, _ in SYNC_ITEMS:
+                    sp = os.path.join(SHARED_ROOT, rel_s)
+                    lp = os.path.join(HOME, rel_l)
+                    s_sz = os.path.getsize(sp) if os.path.exists(sp) else "-"
+                    l_sz = os.path.getsize(lp) if os.path.exists(lp) else "-"
+                    print(f"  {rel_s:55s} shared={s_sz} local={l_sz}")
+
+
+            def main():
+                cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+                if cmd == "startup":
+                    cmd_startup()
+                elif cmd == "pull":
+                    cmd_sync_tick("pull")
+                elif cmd == "push":
+                    cmd_sync_tick("push")
+                elif cmd == "watch":
+                    cmd_watch()
+                elif cmd == "status":
+                    cmd_status()
+                else:
+                    print(f"Usage: {sys.argv[0]} {{startup|pull|push|watch|status}}", file=sys.stderr)
+                    sys.exit(2)
+
+
+            if __name__ == "__main__":
+                main()
+            __AGY_SHARED_SYNC__
+            chmod 0755 /usr/local/bin/agy-shared-sync
+          user: "0"
+          description: Install agy-shared-sync helper and ensure python3 is available
+
+      startup:
+        - command: |
+            set -eu
+            if command -v agy-shared-sync >/dev/null 2>&1; then
+              agy-shared-sync startup
+              nohup agy-shared-sync watch </dev/null >/tmp/agy-shared-sync.log 2>&1 &
+            else
+              echo "[antigravity-shared] warning: /usr/local/bin/agy-shared-sync not found" >&2
+            fi
+          user: "1000"
+          env: [SBX_CRED_GOOGLE_MODE]
+          description: Restore shared Antigravity auth/settings and start background sync watcher
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        Shared Antigravity auth & settings mixin is active (`/home/agent/.antigravity-shared`).
+        - Shared across sandboxes: Google OAuth credentials (`antigravity-oauth-token-unified`, `~/.config/antigravity/credential-user-scope`), onboarding state (`jetski_state.pbtxt`), `settings.json` (except `modelProvider` which remains per-sandbox based on `GEMINI_API_KEY`), and `~/.gemini/config/config.json`.
+        - Isolated per sandbox: `conversations/`, `conversation_summaries.db`, `brain/`, `mcp_config.json`, `plugins/`, and logs.
+        - Run `agy-shared-sync status` to inspect shared state, or `agy-shared-sync push` / `pull` to force synchronization.
