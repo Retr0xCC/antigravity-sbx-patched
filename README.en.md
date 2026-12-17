@@ -2,7 +2,7 @@
 
 # Antigravity SBX Patched
 
-> Pre-built hardened **Google Antigravity** container with pre-integrated **QNIX** eligibility patch, built downstream from official `sbx/antigravity-image:latest`.
+> Pre-built hardened **Google Antigravity** container with pre-integrated **antigravity-hakimi** adaptive region-unlock patch, built downstream from official `sbx/antigravity-image:latest`.
 
 [![Docker Sandboxes](https://img.shields.io/badge/Docker%20Sandboxes-Supported-blue.svg)](https://docs.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -15,8 +15,8 @@
 
 ### 1.1. Key Highlights & Build Features
 
-* **Pre-Baked QNIX Patch**: Eligibility patch ([QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher)) is applied and verified at build time (`manager.py status cli -> status: patched`).
-* **Auto-Update Lockdown & Stable `1.5.28` Tag**: The executable `/home/agent/.local/bin/agy` is made read-only (`chmod 0555`), and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is enforced. Alongside `:latest`, a pinned stable `:1.5.28` variant (`MAX_AGY_VERSION=1.5.28`) is published.
+* **Pre-Baked antigravity-hakimi Patch**: Adaptive region-unlock patch ([cli117/antigravity-hakimi](https://github.com/cli117/antigravity-hakimi)) is applied and verified at build time (`agy-patch.py --in-place` and `hakimi-linux.py status --no-hub ... -> patched`).
+* **Auto-Update Lockdown**: The executable `/home/agent/.local/bin/agy` is made read-only (`chmod 0555`), and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is enforced.
 
 > [!IMPORTANT]
 > ⚠️ **Network Policies & Isolation**: Sandboxes enforce an **Internet-Only Isolation** model — outbound public Internet is fully permitted (package managers, APIs, git), while access to host services (`localhost`), local networks (LAN), and cloud metadata is strictly denied. See [Section 2.4. Network Policy: Internet-Only Isolation](#24-network-policy-internet-only-isolation-local-network-blocked) for detailed strategy and rules.
@@ -29,12 +29,10 @@ Artifacts are automatically published to **GitHub Packages (GHCR)**:
 
 * **Container Images**:
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — latest base image (built from `sbx/antigravity-image:latest`)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28` — pinned stable image with CLI `1.5.28`
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — media pipeline variant of `:latest` (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28-media` — media pipeline variant of `:1.5.28`
 * **Sandbox Kits (OCI Artifacts)**:
-  - `ghcr.io/retr0xcc/antigravity-kit:latest` (and `:1.5.28`) — strict Internet-Only workload kit
-  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` (and `:1.5.28`) — workload kit allowing host services (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP for `/browser`)
+  - `ghcr.io/retr0xcc/antigravity-kit:latest` — strict Internet-Only workload kit
+  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload kit allowing host services (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP for `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — local web search & scraping mixin (SearXNG + Crawl4AI)
   - Mixins also published: `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
@@ -89,7 +87,7 @@ docker run -it --rm \
 
 ### 1.3. Building the Image Yourself
 
-Downstream build from `sbx/antigravity-image:latest` (plus a separate stable `:1.5.28` build from `20261211-6ebceacf01903b57db212148dc476e460d6dccf0` with `MAX_AGY_VERSION=1.5.28`) with strict patch validation (build halts if the patch fails):
+Downstream build from `sbx/antigravity-image:latest` with strict patch validation (build halts if the patch fails):
 
 ```bash
 # Via build helper (builds base image and media variant)
@@ -141,7 +139,7 @@ antigravity-sbx-patched/
 ### 2.1. Kits Overview
 
 #### Workload Kits (primary agent & entrypoint)
-* **`antigravity`** ([kits/antigravity](kits/antigravity/spec.yaml)) — base `agy` agent with QNIX patch and **Internet-Only Isolation**: full public Internet (`*`), while `localhost`, `host.docker.internal`, RFC 1918 LAN, and cloud metadata are strictly denied. Automatically configures `GEMINI_API_KEY` (proxy-managed) and `mcp-gateway`.
+* **`antigravity`** ([kits/antigravity](kits/antigravity/spec.yaml)) — base `agy` agent with antigravity-hakimi patch and **Internet-Only Isolation**: full public Internet (`*`), while `localhost`, `host.docker.internal`, RFC 1918 LAN, and cloud metadata are strictly denied. Automatically configures `GEMINI_API_KEY` (proxy-managed) and `mcp-gateway`.
 * **`antigravity-local`** ([kits/antigravity-local](kits/antigravity-local/spec.yaml)) — `agy` workload permitting host services: full public Internet (`*`) and `host.docker.internal` are allowed while RFC 1918 LAN and cloud metadata stay blocked. Automatically bridges `127.0.0.1:9222 -> host.docker.internal:9222` and registers the `chrome_devtools` MCP server (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) for `/browser` (port configurable via `CHROMIUM_CDP_PORT`).
 
 #### Mixin Kits (attached via `--kit` or `sbxenv.yaml`)
@@ -388,5 +386,5 @@ The kit writes `providers.deepseek` (v2) or `provider.deepseek` (v1) without a l
 ## License & Disclaimer
 
 * This toolkit is open-sourced under the **[MIT License](LICENSE)** (© 2026 Retr0xCC).
-* Eligibility patch logic is powered by [QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher) (MIT License, © 2026 QNIX-Dev).
+* Adaptive `agy` CLI region-unlock patching logic is sourced from [cli117/antigravity-hakimi](https://github.com/cli117/antigravity-hakimi) (no explicit license file is provided in the upstream repository).
 * **Disclaimer**: This is an independent community project. It is not affiliated with, endorsed by, or sponsored by Google LLC or Docker, Inc. "Google Antigravity" is a trademark of Google LLC. "Docker" and "Docker Sandboxes" are trademarks of Docker, Inc.

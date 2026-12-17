@@ -3,7 +3,7 @@
 schemaVersion: "3"
 displayName: Google Antigravity (Patched, Local Services)
 author: "Retr0xCC <retr0xcc@proton.me>"
-description: Google's agent-first development platform (agy with QNIX patch), permitting public Internet and host services via host.docker.internal (including Chromium CDP :9222 for /browser) while keeping LAN and metadata blocked.
+description: Google's agent-first development platform (agy with antigravity-hakimi patch), permitting public Internet and host services via host.docker.internal (including Chromium CDP :9222 for /browser) while keeping LAN and metadata blocked.
 sourceUrl: https://github.com/retr0xcc/antigravity-sbx-patched
 version: "1.0.0"
 licenses:
@@ -249,8 +249,8 @@ capabilities:
       content: |
         # Google Antigravity (Patched, Local Host Services)
 
-        Google's Antigravity agent is available in this sandbox as `agy` with the QNIX
-        eligibility patch pre-baked. Run it from the shell or use it directly as your
+        Google's Antigravity agent is available in this sandbox as `agy` with the
+        antigravity-hakimi region-unlock patch pre-baked. Run it from the shell or use it directly as your
         primary coding agent.
 
         Authentication has two modes and the sandbox picks between them for you: with

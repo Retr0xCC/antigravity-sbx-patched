@@ -2,7 +2,7 @@
 
 # Antigravity SBX Patched
 
-> Готовый образ **Google Antigravity** с предварительно интегрированным eligibility-патчем **QNIX**, собранный на базе официального upstream-образа `sbx/antigravity-image:latest`.
+> Готовый образ **Google Antigravity** с предварительно интегрированным адаптивным region-unlock патчем **antigravity-hakimi**, собранный на базе официального upstream-образа `sbx/antigravity-image:latest`.
 
 [![Docker Sandboxes](https://img.shields.io/badge/Docker%20Sandboxes-Supported-blue.svg)](https://docs.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -15,8 +15,8 @@
 
 ### 1.1. Особенности сборки и образа
 
-* **Встроенный QNIX Patch**: патч ([QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher)) применен и валидирован на этапе сборки (`manager.py status cli -> status: patched`).
-* **Блокировка автообновлений и стабильный тег `1.5.28`**: бинарник `/home/agent/.local/bin/agy` зафиксирован (`chmod 0555`), установлена переменная `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Наряду с `:latest` публикуется закреплённый стабильный вариант `:1.5.28` (`MAX_AGY_VERSION=1.5.28`).
+* **Встроенный патч antigravity-hakimi**: адаптивный region-unlock патч ([cli117/antigravity-hakimi](https://github.com/cli117/antigravity-hakimi)) применяется и валидируется на этапе сборки (`agy-patch.py --in-place` и `hakimi-linux.py status --no-hub ... -> patched`).
+* **Блокировка автообновлений**: бинарник `/home/agent/.local/bin/agy` зафиксирован (`chmod 0555`), установлена переменная `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
 
 > [!IMPORTANT]
 > ⚠️ **Сетевые политики и изоляция**: в песочницах используется модель **Internet-Only Isolation** — агенту разрешен полный исходящий доступ в публичный Интернет (установка пакетов, внешний трафик, git), но строго заблокирован доступ к хосту (`localhost`), локальной сети (LAN) и метаданным облачных платформ. Подробное описание стратегии и правил см. в [разделе 2.4. Сетевая политика: доступ в Интернет без локальной сети](#24-сетевая-политика-доступ-в-интернет-без-локальной-сети-internet-only-isolation).
@@ -29,12 +29,10 @@
 
 * **Контейнерные образы**:
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — актуальный базовый образ (на базе `sbx/antigravity-image:latest`)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28` — закреплённый стабильный образ с CLI `1.5.28`
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — медиа-вариант актуального образа (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:1.5.28-media` — медиа-вариант стабильного образа `1.5.28`
 * **Sandbox Kits (OCI-артефакты)**:
-  - `ghcr.io/retr0xcc/antigravity-kit:latest` (и `:1.5.28`) — базовый workload-кит (строгий Internet-Only)
-  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` (и `:1.5.28`) — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
+  - `ghcr.io/retr0xcc/antigravity-kit:latest` — базовый workload-кит (строгий Internet-Only)
+  - `ghcr.io/retr0xcc/antigravity-local-kit:latest` — workload-кит с доступом к локальным сервисам хоста (`host.docker.internal`, Chromium CDP `:9222` + `chrome_devtools` MCP для `/browser`)
   - `ghcr.io/retr0xcc/deep-research-kit:latest` — миксин локального веб-поиска и скрейпинга (SearXNG + Crawl4AI)
   - Также доступны миксины `math-labs-kit`, `rpi-edge-node-kit`, `affine-mcp-kit`, `media-operator-kit`, `deepseek-kit`.
 
@@ -89,7 +87,7 @@ docker run -it --rm \
 
 ### 1.3. Самостоятельная сборка
 
-Сборка происходит downstream из `sbx/antigravity-image:latest` (и отдельно для стабильного тега `:1.5.28` из `20261211-6ebceacf01903b57db212148dc476e460d6dccf0` с проверкой `MAX_AGY_VERSION=1.5.28`) со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
+Сборка происходит downstream из `sbx/antigravity-image:latest` со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
 
 ```bash
 # Через сборочный скрипт (собирает базовый образ и media-версию)
@@ -141,7 +139,7 @@ antigravity-sbx-patched/
 ### 2.1. Описание китов (Kits Catalog)
 
 #### Workload-киты (основной агент и точка входа)
-* **`antigravity`** ([kits/antigravity](kits/antigravity/spec.yaml)) — базовый агент `agy` с патчем QNIX и моделью **Internet-Only Isolation**: открыт весь публичный интернет (`*`), а `localhost`, `host.docker.internal`, RFC 1918 LAN и метаданные облака строго заблокированы. Автоматически настраивает `GEMINI_API_KEY` (proxy-managed) и `mcp-gateway`.
+* **`antigravity`** ([kits/antigravity](kits/antigravity/spec.yaml)) — базовый агент `agy` с патчем antigravity-hakimi и моделью **Internet-Only Isolation**: открыт весь публичный интернет (`*`), а `localhost`, `host.docker.internal`, RFC 1918 LAN и метаданные облака строго заблокированы. Автоматически настраивает `GEMINI_API_KEY` (proxy-managed) и `mcp-gateway`.
 * **`antigravity-local`** ([kits/antigravity-local](kits/antigravity-local/spec.yaml)) — агент `agy` с доступом к локальным сервисам хоста: открыт публичный интернет (`*`) и `host.docker.internal`, при этом LAN (RFC 1918) и облачные метаданные остаются заблокированы. Дополнительно поднимает мост `127.0.0.1:9222 -> host.docker.internal:9222` и регистрирует MCP-сервер `chrome_devtools` (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) для встроенной команды `/browser` (порт настраивается через `CHROMIUM_CDP_PORT`).
 
 #### Mixin-киты (подключаются через `--kit` или `sbxenv.yaml`)
@@ -388,5 +386,5 @@ opencode models | grep '^deepseek/'
 ## Лицензия и отказ от ответственности
 
 * Исходный код этого тулкита распространяется под лицензией **[MIT](LICENSE)** (© 2026 Retr0xCC).
-* Логика патчинга eligibility предоставлена проектом [QNIX-Dev/eligibility-antigravity-patcher](https://github.com/QNIX-Dev/eligibility-antigravity-patcher) (MIT License, © 2026 QNIX-Dev).
+* Логика адаптивного region-unlock патчинга `agy` CLI используется из проекта [cli117/antigravity-hakimi](https://github.com/cli117/antigravity-hakimi) (отдельный файл лицензии в апстрим-репозитории не указан).
 * **Disclaimer**: это независимый проект сообщества. Он не связан, не спонсируется и не одобрен компаниями Google LLC или Docker, Inc. «Google Antigravity» является товарным знаком Google LLC. «Docker» и «Docker Sandboxes» являются товарными знаками Docker, Inc.

@@ -1,28 +1,26 @@
 # ========================================================
 # Antigravity SBX Patched - Downstream Build
 # Directly derives from official Docker SBX upstream image:
-# docker.io/sbx/antigravity-image:latest (or pinned tag).
-# In-place QNIX eligibility patch & lockdown.
+# docker.io/sbx/antigravity-image:latest (or custom tag).
+# In-place antigravity-hakimi region unlock & lockdown.
 # ========================================================
 
 ARG BASE_IMAGE=docker.io/sbx/antigravity-image:latest
 
 FROM ${BASE_IMAGE}
 
-ARG PATCHER_REPO=https://github.com/QNIX-Dev/eligibility-antigravity-patcher.git
+ARG PATCHER_REPO=https://github.com/cli117/antigravity-hakimi.git
 ARG PATCHER_REF=main
 ARG PATCHER_SHA=""
 ARG UPSTREAM_DIGEST=""
-ARG MAX_AGY_VERSION=""
 
 USER root
 
-# Enforce CLI version cap and apply QNIX eligibility patch in-place
+# Apply antigravity-hakimi adaptive region-unlock patch in-place
 RUN set -eux; \
-    echo "==> Verifying upstream agy CLI version (must be <= ${MAX_AGY_VERSION:-unbounded})..."; \
+    echo "==> Detecting upstream agy CLI version..."; \
     AGY_VERSION="$(/home/agent/.local/bin/agy --version)"; \
     echo "Detected agy version: ${AGY_VERSION}"; \
-    MAX_AGY_VERSION="${MAX_AGY_VERSION}" AGY_VERSION="${AGY_VERSION}" python3 -c 'import os, re, sys; max_raw = os.environ.get("MAX_AGY_VERSION", "").strip(); raw_ver = os.environ.get("AGY_VERSION", ""); sys.exit(0) if not max_raw else None; m_cur = re.search(r"(\d+)\.(\d+)\.(\d+)", raw_ver); m_max = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", max_raw); (sys.exit("FATAL: could not parse agy version: " + repr(raw_ver)) if not m_cur else None); (sys.exit("FATAL: invalid MAX_AGY_VERSION: " + repr(max_raw)) if not m_max else None); cur = tuple(int(x) for x in m_cur.groups()); lim = tuple(int(x) for x in m_max.groups()); sys.exit("FATAL: agy version " + m_cur.group(0) + " exceeds MAX_AGY_VERSION (" + max_raw + "); patcher gives false positives above " + max_raw) if cur > lim else None'; \
     rm -rf /tmp/patcher; \
     echo "==> Cloning patcher (${PATCHER_REF}, target sha: ${PATCHER_SHA:-HEAD})..."; \
     git clone --depth 1 --branch "${PATCHER_REF}" "${PATCHER_REPO}" /tmp/patcher; \
@@ -34,14 +32,14 @@ RUN set -eux; \
         fi; \
     fi; \
     \
-    echo "==> Applying QNIX eligibility patch to /home/agent/.local/bin/agy..."; \
-    python3 /tmp/patcher/manager.py patch cli --path-cli /home/agent/.local/bin/agy; \
+    echo "==> Applying antigravity-hakimi region-unlock patch to /home/agent/.local/bin/agy..."; \
+    python3 /tmp/patcher/unlock/agy-cli/agy-patch.py --binary /home/agent/.local/bin/agy --in-place; \
     \
     echo "==> Verifying patch status..."; \
-    STATUS_OUT="$(python3 /tmp/patcher/manager.py status cli --path-cli /home/agent/.local/bin/agy)"; \
+    STATUS_OUT="$(python3 /tmp/patcher/linux/hakimi-linux.py status --no-hub --binary /home/agent/.local/bin/agy)"; \
     echo "${STATUS_OUT}"; \
-    if ! echo "${STATUS_OUT}" | grep -qi "status: patched"; then \
-        echo "FATAL: QNIX patch failed! Binary signature is unknown or unsupported by patcher." >&2; \
+    if ! echo "${STATUS_OUT}" | grep -qi "patched"; then \
+        echo "FATAL: antigravity-hakimi patch verification failed! Binary signature is unknown or unsupported." >&2; \
         exit 1; \
     fi; \
     \
@@ -50,7 +48,6 @@ RUN set -eux; \
     \
     echo "==> Locking binary permissions (immutable for non-root agent)..."; \
     chmod 0555 /home/agent/.local/bin/agy; \
-    rm -f /home/agent/.local/bin/agy.agybak; \
     \
     echo "==> Cleaning up patcher..."; \
     rm -rf /tmp/patcher /root/.cache
@@ -61,8 +58,7 @@ ENV PATH="/home/agent/.local/bin:${PATH}"
 
 LABEL org.opencontainers.image.source="https://github.com/Retr0xCC/antigravity-sbx-patched" \
       io.antigravity.upstream.digest="${UPSTREAM_DIGEST}" \
-      io.antigravity.patcher.sha="${PATCHER_SHA}" \
-      io.antigravity.cli.max_version="${MAX_AGY_VERSION}"
+      io.antigravity.patcher.sha="${PATCHER_SHA}"
 
 USER agent
 WORKDIR /home/agent/workspace

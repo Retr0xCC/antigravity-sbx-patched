@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-check_upstream.py - Checks whether the upstream SBX base image or QNIX patcher
+check_upstream.py - Checks whether the upstream SBX base image or antigravity-hakimi patcher
 has changed compared to the currently published downstream image in GHCR.
 
 Writes key=value pairs to GITHUB_OUTPUT (when running in GitHub Actions):
@@ -232,7 +232,7 @@ def main():
     parser = argparse.ArgumentParser(description="Check upstream base image and patcher for updates")
     parser.add_argument("--base-image", default="docker.io/sbx/antigravity-image:latest")
     parser.add_argument("--target-image", default="ghcr.io/retr0xcc/antigravity-sbx-patched:latest")
-    parser.add_argument("--patcher-repo", default="https://github.com/QNIX-Dev/eligibility-antigravity-patcher.git")
+    parser.add_argument("--patcher-repo", default="https://github.com/cli117/antigravity-hakimi.git")
     parser.add_argument("--patcher-ref", default="main")
     parser.add_argument("--force", action="store_true", help="Always report should_build=true")
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))

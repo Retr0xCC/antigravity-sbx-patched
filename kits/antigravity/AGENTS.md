@@ -1,7 +1,7 @@
 # Google Antigravity (Patched)
 
-Google's Antigravity agent is available in this sandbox as `agy` with the QNIX
-eligibility patch pre-baked. Run it from the shell or use it directly as your
+Google's Antigravity agent is available in this sandbox as `agy` with the
+antigravity-hakimi region-unlock patch pre-baked. Run it from the shell or use it directly as your
 primary coding agent.
 
 Authentication has two modes and the sandbox picks between them for you: with

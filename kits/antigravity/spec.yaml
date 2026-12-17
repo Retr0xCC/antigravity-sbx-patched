@@ -3,7 +3,7 @@
 schemaVersion: "3"
 displayName: Google Antigravity (Patched)
 author: "Retr0xCC <retr0xcc@proton.me>"
-description: Google's agent-first development platform, available as the agy terminal coding agent with QNIX eligibility patch pre-baked.
+description: Google's agent-first development platform, available as the agy terminal coding agent with antigravity-hakimi region-unlock patch pre-baked.
 sourceUrl: https://github.com/retr0xcc/antigravity-sbx-patched
 version: "1.0.0"
 licenses:
@@ -166,8 +166,8 @@ capabilities:
       content: |
         # Google Antigravity (Patched)
 
-        Google's Antigravity agent is available in this sandbox as `agy` with the QNIX
-        eligibility patch pre-baked. Run it from the shell or use it directly as your
+        Google's Antigravity agent is available in this sandbox as `agy` with the
+        antigravity-hakimi region-unlock patch pre-baked. Run it from the shell or use it directly as your
         primary coding agent.
 
         Authentication has two modes and the sandbox picks between them for you: with
