@@ -268,11 +268,11 @@ jobs:
         run: |
           python3 ./ci/prune_ghcr.py \
             --owner "${{ github.repository_owner }}" \
-            --delete-tags 1.5.28 1.5.28-media \
             --packages \
               antigravity-sbx-patched \
               antigravity-kit \
               antigravity-local-kit \
+              antigravity-shared-kit \
               media-operator-kit \
               deep-research-kit \
               math-labs-kit \
