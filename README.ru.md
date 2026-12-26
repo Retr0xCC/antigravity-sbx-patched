@@ -150,6 +150,7 @@ antigravity-sbx-patched/
 * **`affine-mcp`** ([kits/affine-mcp](kits/affine-mcp/spec.yaml)) — устанавливает `affine-mcp-server` и регистрирует MCP-сервер `affine` для Antigravity и OpenCode.
 * **`media-operator`** ([kits/media-operator](kits/media-operator/spec.yaml)) — подключает контекст классификатора медиабиблиотек (Jellyfin/Plex) и открывает домены метаданных (IMDb, TMDb, TheTVDB, Wikipedia, OpenLibrary, MusicBrainz); работает в связке с вариантом образа `:media` (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`).
 * **`deepseek`** ([kits/deepseek](kits/deepseek/spec.yaml)) — включает провайдер DeepSeek в OpenCode (`api.deepseek.com`) с передачей `DEEPSEEK_API_KEY` через `.env` или `sbx secret` (без сохранения ключа в JSON-конфигах).
+* **`opencode-shared`** ([kits/opencode-shared](kits/opencode-shared/spec.yaml)) — синхронизирует `cli.json` (плагины, включая `@mynameistito/opencode-usage-limits`) и `usage-limits.jsonc` между песочницами через `host-mount@1` и объявляет опциональный `credential@1` для OpenCode Go (`service: opencode-go`, `opencode.ai`).
 
 ### 2.2. Использование шаблонов (`sbxenv.yaml`)
 

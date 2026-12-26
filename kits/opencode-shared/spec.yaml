@@ -1,0 +1,291 @@
+# syntax=docker/sandbox-kit:3
+# yaml-language-server: $schema=https://raw.githubusercontent.com/docker/sandbox-kit-spec/main/schema/kit.schema.json
+schemaVersion: "3"
+displayName: OpenCode Shared Config & Usage Limits
+author: "Retr0xCC <retr0xcc@proton.me>"
+description: Shares OpenCode CLI plugins (opencode-usage-limits) and balance bar config across sandboxes via host-mount@1, and declares an optional proxy-managed OpenCode Go API key.
+sourceUrl: https://github.com/retr0xcc/antigravity-sbx-patched
+version: "1.0.0"
+licenses:
+  - LicenseRef-Proprietary
+
+kind: mixin
+
+requires:
+  - deb/jq
+
+capabilities:
+  - type: com.docker.sandbox/host-mount@1
+    config:
+      path: /home/agent/.opencode-shared
+      mode: "0700"
+
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          - "deb.debian.org:80"
+          - "security.debian.org:80"
+          - "dhi.io:80"
+      runtime:
+        allow:
+          - "opencode.ai:443"
+          - "*.opencode.ai:443"
+          - "registry.npmjs.org:443"
+          - "raw.githubusercontent.com:443"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: Optional OpenCode Go API key from the host credential store (service "opencode-go")
+    config:
+      service: opencode-go
+      phase: runtime
+      apiKey:
+        name: OPENCODE_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: opencode.ai
+            header: Authorization
+            format: "Bearer %s"
+          - domain: "*.opencode.ai"
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: |
+            set -eu
+            if ! command -v python3 >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+              apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends python3
+              rm -rf /var/lib/apt/lists/*
+            fi
+            cat > /usr/local/bin/opencode-shared-sync <<'__OPENCODE_SHARED_SYNC__'
+            #!/usr/bin/env python3
+            """Bidirectional sync for shared OpenCode CLI UI/plugin config.
+
+            Syncs ONLY cli.json and usage-limits.jsonc. Keeps opencode.json(c),
+            opencode.db, service.json, and auth.json strictly isolated per sandbox.
+            """
+
+            import hashlib
+            import json
+            import os
+            import shutil
+            import sys
+            import tempfile
+            import time
+
+            HOME = os.path.expanduser("~")
+            SHARED_ROOT = os.environ.get("OPENCODE_SHARED_DIR", "/home/agent/.opencode-shared")
+            CONFIG_ROOT = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "opencode")
+            STATE_FILE = "/tmp/.opencode-shared-sync-hashes.json"
+
+            DEFAULT_FILES = {
+                "cli.json": json.dumps(
+                    {
+                        "$schema": "https://opencode.ai/v2/cli.json",
+                        "plugins": ["@mynameistito/opencode-usage-limits"],
+                    },
+                    indent=2,
+                )
+                + "\n",
+                "usage-limits.jsonc": json.dumps(
+                    {
+                        "$schema": "https://raw.githubusercontent.com/mynameistito/opencode-plugins/main/packages/opencode-usage-limits/usage-limits.schema.json",
+                        "providers": {
+                            "deepseek": {
+                                "enabled": True,
+                                "label": "DeepSeek",
+                                "showSidebarBar": True,
+                                "showFooterBar": True,
+                                "sidebarWindow": "all",
+                                "footerWindow": "auto",
+                            }
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n",
+            }
+
+            SYNC_ITEMS = ("cli.json", "usage-limits.jsonc")
+
+
+            def sha256_file(path):
+                if not os.path.isfile(path):
+                    return None
+                h = hashlib.sha256()
+                with open(path, "rb") as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+                return h.hexdigest()
+
+
+            def atomic_write_bytes(path, data, mode=0o600):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".sync-")
+                try:
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(data)
+                    os.chmod(tmp, mode)
+                    os.replace(tmp, path)
+                except Exception:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                    raise
+
+
+            def load_state():
+                try:
+                    with open(STATE_FILE, "r", encoding="utf-8") as f:
+                        return json.load(f)
+                except Exception:
+                    return {}
+
+
+            def save_state(state):
+                atomic_write_bytes(STATE_FILE, (json.dumps(state, indent=2) + "\n").encode("utf-8"), 0o600)
+
+
+            def ensure_dirs_and_seed():
+                os.makedirs(SHARED_ROOT, mode=0o700, exist_ok=True)
+                os.makedirs(CONFIG_ROOT, mode=0o700, exist_ok=True)
+                for name, content in DEFAULT_FILES.items():
+                    shared_path = os.path.join(SHARED_ROOT, name)
+                    local_path = os.path.join(CONFIG_ROOT, name)
+                    if not os.path.exists(shared_path) and not os.path.exists(local_path):
+                        atomic_write_bytes(shared_path, content.encode("utf-8"), 0o600)
+
+
+            def sync_once(direction="auto"):
+                ensure_dirs_and_seed()
+                state = load_state()
+                changed = []
+
+                for name in SYNC_ITEMS:
+                    shared_path = os.path.join(SHARED_ROOT, name)
+                    local_path = os.path.join(CONFIG_ROOT, name)
+                    s_hash = sha256_file(shared_path)
+                    l_hash = sha256_file(local_path)
+                    last_hash = state.get(name)
+
+                    if direction == "pull":
+                        if s_hash and s_hash != l_hash:
+                            atomic_write_bytes(local_path, open(shared_path, "rb").read(), 0o600)
+                            state[name] = s_hash
+                            changed.append(f"pull:{name}")
+                        elif l_hash and not s_hash:
+                            state[name] = l_hash
+                    elif direction == "push":
+                        if l_hash and l_hash != s_hash:
+                            atomic_write_bytes(shared_path, open(local_path, "rb").read(), 0o600)
+                            state[name] = l_hash
+                            changed.append(f"push:{name}")
+                    else:
+                        if s_hash == l_hash:
+                            if s_hash:
+                                state[name] = s_hash
+                            continue
+                        if l_hash and not s_hash:
+                            atomic_write_bytes(shared_path, open(local_path, "rb").read(), 0o600)
+                            state[name] = l_hash
+                            changed.append(f"push:{name}")
+                        elif s_hash and not l_hash:
+                            atomic_write_bytes(local_path, open(shared_path, "rb").read(), 0o600)
+                            state[name] = s_hash
+                            changed.append(f"pull:{name}")
+                        elif last_hash == s_hash and l_hash != last_hash:
+                            atomic_write_bytes(shared_path, open(local_path, "rb").read(), 0o600)
+                            state[name] = l_hash
+                            changed.append(f"push:{name}")
+                        else:
+                            atomic_write_bytes(local_path, open(shared_path, "rb").read(), 0o600)
+                            state[name] = s_hash
+                            changed.append(f"pull:{name}")
+
+                save_state(state)
+                return changed
+
+
+            def cmd_status():
+                ensure_dirs_and_seed()
+                print(f"shared={SHARED_ROOT}")
+                print(f"local={CONFIG_ROOT}")
+                for name in SYNC_ITEMS:
+                    s_hash = (sha256_file(os.path.join(SHARED_ROOT, name)) or "-")[:12]
+                    l_hash = (sha256_file(os.path.join(CONFIG_ROOT, name)) or "-")[:12]
+                    mark = "in-sync" if s_hash == l_hash and s_hash != "-" else "diff"
+                    print(f"  {name:20s} shared={s_hash:12s} local={l_hash:12s} [{mark}]")
+
+
+            def main():
+                cmd = sys.argv[1] if len(sys.argv) > 1 else "auto"
+                if cmd == "status":
+                    cmd_status()
+                elif cmd in ("pull", "push", "auto"):
+                    changed = sync_once(cmd)
+                    if changed:
+                        print("[opencode-shared] synced:", ", ".join(changed))
+                elif cmd == "watch":
+                    interval = float(os.environ.get("OPENCODE_SHARED_INTERVAL", "5"))
+                    sync_once("pull")
+                    while True:
+                        try:
+                            sync_once("auto")
+                        except Exception as exc:
+                            print(f"[opencode-shared] warn: {exc}", file=sys.stderr, flush=True)
+                        time.sleep(interval)
+                else:
+                    print(f"Usage: {sys.argv[0]} {{status|pull|push|auto|watch}}", file=sys.stderr)
+                    sys.exit(2)
+
+
+            if __name__ == "__main__":
+                main()
+            __OPENCODE_SHARED_SYNC__
+            chmod 0755 /usr/local/bin/opencode-shared-sync
+          user: "0"
+          description: Install opencode-shared-sync helper and ensure python3 is available
+
+      startup:
+        - command: |
+            set -u
+            log() { printf '[opencode-shared] %s\n' "$*"; }
+            warn() { printf '[opencode-shared] warning: %s\n' "$*" >&2; }
+
+            if ! command -v python3 >/dev/null 2>&1 || [ ! -x /usr/local/bin/opencode-shared-sync ]; then
+              warn "opencode-shared-sync or python3 unavailable; skipping shared OpenCode config sync"
+              exit 0
+            fi
+
+            /usr/local/bin/opencode-shared-sync pull || warn "initial pull failed"
+            pid_file=/tmp/.opencode-shared-sync.pid
+            if [ ! -f "$pid_file" ] || ! kill -0 "$(cat "$pid_file" 2>/dev/null)" 2>/dev/null; then
+              nohup /usr/local/bin/opencode-shared-sync watch </dev/null >/tmp/opencode-shared-sync.log 2>&1 &
+              echo "$!" > "$pid_file"
+              log "watcher started (pid=$!)"
+            fi
+
+            if [ "${SBX_CRED_OPENCODE_GO_MODE:-none}" != "none" ]; then
+              log "opencode-go credential: proxy-managed by SBX binding"
+            elif [ -n "${OPENCODE_API_KEY:-}" ] && [ "${OPENCODE_API_KEY}" != "proxy-managed" ]; then
+              log "opencode-go credential: configured from environment"
+            else
+              log "opencode-go credential: not configured (optional)"
+            fi
+          user: "1000"
+          env: [OPENCODE_API_KEY, SBX_CRED_OPENCODE_GO_MODE]
+          description: Pull shared OpenCode CLI config, start watcher, and report OpenCode Go credential status
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        This workspace uses the `opencode-shared` mixin (`opencode-shared-sync {status|pull|push|auto}`).
+        - Shared via host-mount `/home/agent/.opencode-shared`: `~/.config/opencode/cli.json` (plugins, e.g. `@mynameistito/opencode-usage-limits`) and `~/.config/opencode/usage-limits.jsonc`.
+        - Isolated per sandbox: `opencode.json`/`opencode.jsonc`, `opencode.db`, `service.json`, and `auth.json`.
+        - Optional OpenCode Go API key is bound via `sbx secret` service `opencode-go` (`OPENCODE_API_KEY`, proxy-managed for `opencode.ai`).

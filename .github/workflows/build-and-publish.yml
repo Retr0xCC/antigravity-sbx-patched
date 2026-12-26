@@ -240,7 +240,7 @@ jobs:
         continue-on-error: true
         run: |
           OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          for kit in math-labs rpi-edge-node affine-mcp media-operator deep-research deepseek antigravity-shared; do
+          for kit in math-labs rpi-edge-node affine-mcp media-operator deep-research deepseek antigravity-shared opencode-shared; do
             echo "==> Building and publishing mixin kit ${kit}..."
             docker buildx build "./kits/${kit}" \
               -f "./kits/${kit}/spec.yaml" \
@@ -273,6 +273,7 @@ jobs:
               antigravity-kit \
               antigravity-local-kit \
               antigravity-shared-kit \
+              opencode-shared-kit \
               media-operator-kit \
               deep-research-kit \
               math-labs-kit \
