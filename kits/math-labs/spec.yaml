@@ -5,7 +5,7 @@ kind: mixin
 displayName: Math Labs & Scientific Computing
 description: Python scientific stack with Jupyter, NumPy, SciPy, Matplotlib, SymPy, and Pandas
 
-version: "1.1.0"
+version: "1.1.1"
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
@@ -38,7 +38,7 @@ capabilities:
               rm -rf /var/lib/apt/lists/*
             fi
             if ! command -v uv >/dev/null 2>&1; then
-              curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+              curl -LsSf https://astral.sh/uv/install.sh | env HOME=/root XDG_CONFIG_HOME=/root/.config UV_UNMANAGED_INSTALL=/usr/local/bin sh
             fi
           user: "0"
           description: Ensure uv package manager is available on DHI base images
