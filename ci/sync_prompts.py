@@ -4,7 +4,6 @@
 Prompts are installed natively inside sandboxes for:
   - Google Antigravity (`~/.gemini/config/plugins/<kit>/`: `plugin.json`, `rules/AGENTS.md`, `rules/*.md`, `skills/*/SKILL.md`)
   - OpenCode (`~/.config/opencode/rules/<name>.md` + `~/.config/opencode/opencode.json` `instructions`, and `skills/*/SKILL.md`)
-  - Claude Code (`~/.claude/rules/<name>.md` and `skills/*/SKILL.md`)
 """
 
 from __future__ import annotations
@@ -215,20 +214,17 @@ def render_shell_script(kit_meta: KitMeta, prompts: list[PromptSpec]) -> list[st
         *plugin_json.splitlines(),
         plugin_delim,
         "install_kit_prompt() {",
-        '  local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" claude_paths_yaml="$6" body_file="$7"',
+        '  local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" body_file="$6"',
         '  local oc_rules_dir="$HOME/.config/opencode/rules"',
-        '  local claude_rules_dir="$HOME/.claude/rules"',
         '  if [ "$kind" = "skill" ]; then',
         '    local agy_skill_dir="$kit_plugin_dir/skills/$name"',
         '    local oc_skill_dir="$HOME/.config/opencode/skills/$name"',
-        '    local claude_skill_dir="$HOME/.claude/skills/$name"',
-        '    mkdir -p "$agy_skill_dir" "$oc_skill_dir" "$claude_skill_dir"',
+        '    mkdir -p "$agy_skill_dir" "$oc_skill_dir"',
         "    {",
         '      printf "%s\\nname: %s\\ndescription: %s\\n%s\\n\\n" "---" "$name" "$desc_yaml" "---"',
         '      cat "$body_file"',
         '    } > "$agy_skill_dir/SKILL.md"',
         '    cp "$agy_skill_dir/SKILL.md" "$oc_skill_dir/SKILL.md"',
-        '    cp "$agy_skill_dir/SKILL.md" "$claude_skill_dir/SKILL.md"',
         "    return 0",
         "  fi",
         '  mkdir -p "$kit_plugin_dir/rules"',
@@ -259,15 +255,6 @@ def render_shell_script(kit_meta: KitMeta, prompts: list[PromptSpec]) -> list[st
         '      mv "$oc_cfg.tmp" "$oc_cfg"',
         "    fi",
         "  fi",
-        '  if [ "$trigger" = "always_on" ] || { [ "$trigger" = "glob" ] && [ -n "$claude_paths_yaml" ]; }; then',
-        '    mkdir -p "$claude_rules_dir"',
-        "    {",
-        '      if [ -n "$claude_paths_yaml" ]; then',
-        '        printf "%s\\npaths:\\n%b---\\n\\n" "---" "$claude_paths_yaml"',
-        "      fi",
-        '      cat "$body_file"',
-        '    } > "$claude_rules_dir/${name}.md"',
-        "  fi",
         "}",
         'tmp_prompt_body="$(mktemp)"',
         'trap \'rm -f "$tmp_prompt_body"\' EXIT',
@@ -277,9 +264,6 @@ def render_shell_script(kit_meta: KitMeta, prompts: list[PromptSpec]) -> list[st
         delim = _pick_delimiter(p.name, p.body)
         desc_yaml = _yaml_double_quote(p.description.replace("\n", " ")) if p.description else ""
         globs_yaml = _yaml_double_quote(p.globs.replace("\n", " ")) if p.globs else ""
-        claude_paths_yaml = "".join(
-            f"  - {_yaml_double_quote(item.replace(chr(10), ' '))}\\n" for item in p.paths
-        )
 
         lines.append(f"cat <<'{delim}' > \"$tmp_prompt_body\"")
         for body_line in p.body.rstrip("\n").split("\n"):
@@ -294,7 +278,6 @@ def render_shell_script(kit_meta: KitMeta, prompts: list[PromptSpec]) -> list[st
                     _bash_single_quote(p.trigger),
                     _bash_single_quote(desc_yaml),
                     _bash_single_quote(globs_yaml),
-                    _bash_single_quote(claude_paths_yaml),
                     '"$tmp_prompt_body"',
                 ]
             )
@@ -321,7 +304,7 @@ def render_yaml_startup_block(kit_meta: KitMeta, prompts: list[PromptSpec], item
     out.extend(
         [
             f'{prop_indent}user: "1000"',
-            f"{prop_indent}description: Install kit markdown prompts as a native Antigravity plugin and OpenCode/Claude rules",
+            f"{prop_indent}description: Install kit markdown prompts as a native Antigravity plugin and OpenCode rules",
             f"{item_indent}{END_MARKER}",
         ]
     )

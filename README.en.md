@@ -144,7 +144,7 @@ antigravity-sbx-patched/
 * **`antigravity-local`** ([kits/antigravity-local](kits/antigravity-local/spec.yaml)) — `agy` workload permitting host services: full public Internet (`*`) and `host.docker.internal` are allowed while RFC 1918 LAN and cloud metadata stay blocked. Automatically bridges `127.0.0.1:9222 -> host.docker.internal:9222` and registers the `chrome_devtools` MCP server (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) for `/browser` (port configurable via `CHROMIUM_CDP_PORT`).
 
 #### Mixin Kits (attached via `--kit` or `sbxenv.yaml`)
-* **`deep-research`** ([kits/deep-research](kits/deep-research/spec.yaml)) — connects local **SearXNG MCP** (`http://host.docker.internal:3000/mcp`) and **Crawl4AI** (`http://host.docker.internal:11235/mcp/sse` via `crawl4ai-mcp-bridge` with `CRAWL4AI_API_TOKEN` / `sbx secret` support), and installs `mcp-research.md` rules for Antigravity, OpenCode, and Claude Code. Pair with `antigravity-local` (or `opencode` / `shell`).
+* **`deep-research`** ([kits/deep-research](kits/deep-research/spec.yaml)) — connects local **SearXNG MCP** (`http://host.docker.internal:3000/mcp`) and **Crawl4AI** (`http://host.docker.internal:11235/mcp/sse` via `crawl4ai-mcp-bridge` with `CRAWL4AI_API_TOKEN` / `sbx secret` support), and installs `mcp-research.md` rules for Antigravity and OpenCode. Pair with `antigravity-local` (or `opencode` / `shell`).
 * **`math-labs`** ([kits/math-labs](kits/math-labs/spec.yaml)) — provisions a `~/.venv` Python environment with `jupyterlab`, `notebook`, `numpy`, `scipy`, `matplotlib`, `pandas`, `sympy`, and `ipykernel`.
 * **`rpi-edge-node`** ([kits/rpi-edge-node](kits/rpi-edge-node/spec.yaml)) — installs the edge automation stack (`ansible-core`, `ansible-lint`, `yamllint`, `community.general`) and allows `galaxy.ansible.com`, `pypi.org`, and `proxy.golang.org`.
 * **`affine-mcp`** ([kits/affine-mcp](kits/affine-mcp/spec.yaml)) — installs `affine-mcp-server` and registers the `affine` MCP server for Antigravity and OpenCode.
@@ -289,7 +289,6 @@ Any kit can include custom `.md` guidelines under `kits/<kit>/prompts/*.md` (for
 When creating a sandbox with that kit, prompts are automatically installed using each agent's native customization mechanism:
 * **Google Antigravity (`agy`)**: native plugin at `~/.gemini/config/plugins/<kit>/` (`plugin.json` + `rules/AGENTS.md` for `always_on` prompts; optional YAML frontmatter supports `trigger: model_decision | glob | manual`, `description`, `globs`, and `type: skill` -> `skills/<name>/SKILL.md`)
 * **OpenCode (`opencode`)**: `~/.config/opencode/rules/<name>.md` registered in the `instructions` array of `~/.config/opencode/opencode.json` (plus `~/.config/opencode/skills/<name>/SKILL.md` for `type: skill`)
-* **Claude Code (`claude`)**: `~/.claude/rules/<name>.md` (preserves optional `paths:` frontmatter) and `~/.claude/skills/<name>/SKILL.md` for `type: skill`
 
 After adding or editing `.md` files in `kits/<kit>/prompts/`, synchronize `spec.yaml` (and `setup.sh`):
 ```bash

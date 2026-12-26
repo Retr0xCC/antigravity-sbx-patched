@@ -144,7 +144,7 @@ antigravity-sbx-patched/
 * **`antigravity-local`** ([kits/antigravity-local](kits/antigravity-local/spec.yaml)) — агент `agy` с доступом к локальным сервисам хоста: открыт публичный интернет (`*`) и `host.docker.internal`, при этом LAN (RFC 1918) и облачные метаданные остаются заблокированы. Дополнительно поднимает мост `127.0.0.1:9222 -> host.docker.internal:9222` и регистрирует MCP-сервер `chrome_devtools` (`chrome-devtools-mcp --browser-url=http://127.0.0.1:9222`) для встроенной команды `/browser` (порт настраивается через `CHROMIUM_CDP_PORT`).
 
 #### Mixin-киты (подключаются через `--kit` или `sbxenv.yaml`)
-* **`deep-research`** ([kits/deep-research](kits/deep-research/spec.yaml)) — подключает локальные контейнеры **SearXNG MCP** (`http://host.docker.internal:3000/mcp`) и **Crawl4AI** (`http://host.docker.internal:11235/mcp/sse` через stdio-мост `crawl4ai-mcp-bridge` с поддержкой `CRAWL4AI_API_TOKEN` и `sbx secret`), а также устанавливает инструкции `mcp-research.md` для Antigravity, OpenCode и Claude Code. Рекомендуется использовать в паре с `antigravity-local` (или `opencode` / `shell`).
+* **`deep-research`** ([kits/deep-research](kits/deep-research/spec.yaml)) — подключает локальные контейнеры **SearXNG MCP** (`http://host.docker.internal:3000/mcp`) и **Crawl4AI** (`http://host.docker.internal:11235/mcp/sse` через stdio-мост `crawl4ai-mcp-bridge` с поддержкой `CRAWL4AI_API_TOKEN` и `sbx secret`), а также устанавливает инструкции `mcp-research.md` для Antigravity и OpenCode. Рекомендуется использовать в паре с `antigravity-local` (или `opencode` / `shell`).
 * **`math-labs`** ([kits/math-labs](kits/math-labs/spec.yaml)) — разворачивает Python-окружение в `~/.venv` с `jupyterlab`, `notebook`, `numpy`, `scipy`, `matplotlib`, `pandas`, `sympy`, `ipykernel` и ядром Jupyter.
 * **`rpi-edge-node`** ([kits/rpi-edge-node](kits/rpi-edge-node/spec.yaml)) — устанавливает стек edge-автоматизации (`ansible-core`, `ansible-lint`, `yamllint`, коллекцию `community.general`) и открывает доступ к `galaxy.ansible.com`, `pypi.org`, `proxy.golang.org`.
 * **`affine-mcp`** ([kits/affine-mcp](kits/affine-mcp/spec.yaml)) — устанавливает `affine-mcp-server` и регистрирует MCP-сервер `affine` для Antigravity и OpenCode.
@@ -289,7 +289,6 @@ sbx run opencode . --kit ./kits/deep-research \
 При создании песочницы с таким китом они автоматически устанавливаются нативным образом для каждого поддерживаемого агента:
 * **Google Antigravity (`agy`)**: плагин `~/.gemini/config/plugins/<kit>/` (`plugin.json` + `rules/AGENTS.md` для `always_on` без лишнего frontmatter; опциональный YAML frontmatter поддерживает `trigger: model_decision | glob | manual`, `description`, `globs`, а также `type: skill` -> `skills/<name>/SKILL.md`)
 * **OpenCode (`opencode`)**: `~/.config/opencode/rules/<name>.md` с регистрацией пути в массиве `instructions` файла `~/.config/opencode/opencode.json` (и `~/.config/opencode/skills/<name>/SKILL.md` для `type: skill`)
-* **Claude Code (`claude`)**: `~/.claude/rules/<name>.md` (поддерживает опциональный `paths:` frontmatter) и `~/.claude/skills/<name>/SKILL.md` для `type: skill`
 
 После добавления или изменения `.md`-файла в `kits/<kit>/prompts/` синхронизируйте `spec.yaml` (и `setup.sh`):
 ```bash

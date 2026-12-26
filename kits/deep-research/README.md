@@ -8,7 +8,7 @@
 ## English
 
 ### Overview
-This mixin Kit connects coding agents (**Antigravity**, **OpenCode**, **Claude Code**) inside an SBX sandbox to locally self-hosted **SearXNG MCP** (`isokoliuk/mcp-searxng`) and **Crawl4AI** (`unclecode/crawl4ai`) containers running on the host via `host.docker.internal`.
+This mixin Kit connects coding agents (**Antigravity**, **OpenCode**) inside an SBX sandbox to locally self-hosted **SearXNG MCP** (`isokoliuk/mcp-searxng`) and **Crawl4AI** (`unclecode/crawl4ai`) containers running on the host via `host.docker.internal`.
 
 * **SearXNG MCP (`searxng`)**: Streamable HTTP MCP server at `http://host.docker.internal:3000/mcp`; OpenCode v2 registers it with `oauth: false`.
 * **Crawl4AI (`crawl4ai`)**: Registered via `~/.local/bin/crawl4ai-mcp-bridge` pointing to `http://host.docker.internal:11235/mcp/sse` with optional `Authorization: Bearer <CRAWL4AI_API_TOKEN>` authentication. The bridge uses `mcp-remote` and falls back to `npx -y mcp-remote`.
@@ -88,7 +88,6 @@ curl -fsS http://host.docker.internal:11235/mcp/schema -H "Authorization: Bearer
 Custom `.md` guidelines in `kits/deep-research/prompts/` (starting with `prompts/mcp-research.md`) are embedded into `spec.yaml` via `python3 ./ci/sync_prompts.py` and automatically installed at sandbox startup as native agent customizations:
 * **Google Antigravity**: `~/.gemini/config/plugins/deep-research/` (`plugin.json` + `rules/AGENTS.md` for always-on prompts, `rules/<name>.md` for conditional rules, `skills/<name>/SKILL.md` for `type: skill`)
 * **OpenCode**: `~/.config/opencode/rules/<name>.md` (added to `instructions` in `~/.config/opencode/opencode.json`) and `~/.config/opencode/skills/<name>/SKILL.md`
-* **Claude Code**: `~/.claude/rules/<name>.md` and `~/.claude/skills/<name>/SKILL.md`
 
 ---
 
@@ -96,7 +95,7 @@ Custom `.md` guidelines in `kits/deep-research/prompts/` (starting with `prompts
 ## Русский
 
 ### Обзор
-Данный mixin-кит подключает агентов (**Antigravity**, **OpenCode**, **Claude Code**) внутри песочницы SBX к локально запущенным на хосте контейнерам **SearXNG MCP** (`isokoliuk/mcp-searxng`) и **Crawl4AI** (`unclecode/crawl4ai`) через `host.docker.internal`.
+Данный mixin-кит подключает агентов (**Antigravity**, **OpenCode**) внутри песочницы SBX к локально запущенным на хосте контейнерам **SearXNG MCP** (`isokoliuk/mcp-searxng`) и **Crawl4AI** (`unclecode/crawl4ai`) через `host.docker.internal`.
 
 * **SearXNG MCP (`searxng`)**: Streamable HTTP MCP-сервер по адресу `http://host.docker.internal:3000/mcp`; OpenCode v2 регистрирует его с `oauth: false`.
 * **Crawl4AI (`crawl4ai`)**: Регистрируется через локальный stdio-мост `~/.local/bin/crawl4ai-mcp-bridge` к SSE-эндпоинту `http://host.docker.internal:11235/mcp/sse` с передачей `Authorization: Bearer <CRAWL4AI_API_TOKEN>` (если задан токен). Мост использует `mcp-remote` и переходит на `npx -y mcp-remote`, если глобальный бинарник недоступен.
@@ -176,4 +175,3 @@ curl -fsS http://host.docker.internal:11235/mcp/schema -H "Authorization: Bearer
 Кастомные `.md`-инструкции в `kits/deep-research/prompts/` (первая — `prompts/mcp-research.md`) синхронизируются в `spec.yaml` через `python3 ./ci/sync_prompts.py` и при старте песочницы автоматически устанавливаются нативно для каждого агента:
 * **Google Antigravity**: плагин `~/.gemini/config/plugins/deep-research/` (`plugin.json` + `rules/AGENTS.md` для постоянных промптов, `rules/<name>.md` для условных правил, `skills/<name>/SKILL.md` для `type: skill`)
 * **OpenCode**: `~/.config/opencode/rules/<name>.md` (подключается в `instructions` в `~/.config/opencode/opencode.json`) и `~/.config/opencode/skills/<name>/SKILL.md`
-* **Claude Code**: `~/.claude/rules/<name>.md` и `~/.claude/skills/<name>/SKILL.md`

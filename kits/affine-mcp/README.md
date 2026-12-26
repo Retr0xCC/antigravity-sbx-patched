@@ -8,7 +8,7 @@
 ## English
 
 ### Overview
-This Kit enables **Model Context Protocol (MCP)** integration between coding agents (**Antigravity**, **OpenCode**, **Claude**) and **AFFiNE Cloud** (`https://app.affine.pro`) or Self-Hosted instances.
+This Kit enables **Model Context Protocol (MCP)** integration between coding agents (**Antigravity**, **OpenCode**) and **AFFiNE Cloud** (`https://app.affine.pro`) or Self-Hosted instances.
 
 ### Quick Start
 
@@ -41,7 +41,7 @@ This Kit enables **Model Context Protocol (MCP)** integration between coding age
 ## Русский
 
 ### Обзор
-Кит для интеграции агентов (**Antigravity**, **OpenCode**, **Claude**) с **AFFiNE Cloud** (`https://app.affine.pro`) или внешними Self-Hosted серверами через протокол **Model Context Protocol (MCP)**.
+Кит для интеграции агентов (**Antigravity**, **OpenCode**) с **AFFiNE Cloud** (`https://app.affine.pro`) или внешними Self-Hosted серверами через протокол **Model Context Protocol (MCP)**.
 
 ### Быстрый старт
 

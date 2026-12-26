@@ -106,17 +106,8 @@ capabilities:
             fi
             merge_json "$opencode_cfg" "$frag_opencode" || true
             rm -f "$frag_opencode"
-
-            # 3. Register for Claude Code
-            claude_cfg="$HOME/.claude.json"
-            mkdir -p "$(dirname "$claude_cfg")"
-            [ -s "$claude_cfg" ] || printf '%s\n' '{}' > "$claude_cfg"
-            frag_claude="$(mktemp)"
-            jq -n '{mcpServers:{affine:{command:"affine-mcp",args:[]}}}' > "$frag_claude"
-            merge_json "$claude_cfg" "$frag_claude" || true
-            rm -f "$frag_claude"
           user: "1000"
-          description: Register AFFiNE MCP Server across Antigravity, OpenCode v1/v2, and Claude configurations
+          description: Register AFFiNE MCP Server across Antigravity and OpenCode v1/v2 configurations
 
   - type: com.docker.sandbox/agent-context@2
     config:
@@ -124,4 +115,4 @@ capabilities:
         This workspace is configured with the AFFiNE MCP Server.
         - Provides 140+ MCP tools for managing docs, pages, databases, and CRDT blocks.
         - To authenticate or reconfigure AFFiNE credentials, run 'affine-mcp login'.
-        - MCP configuration is automatically registered across Antigravity, OpenCode (v1/v2), and Claude.
+        - MCP configuration is automatically registered across Antigravity and OpenCode (v1/v2).

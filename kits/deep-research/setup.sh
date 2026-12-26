@@ -114,11 +114,6 @@ register_searxng() {
     fi
     merge_json "${OPENCODE_CFG}" "${frag}"
     rm -f "${frag}"
-
-    frag="$(mktemp)"
-    jq -n --arg url "${SEARXNG_MCP_URL}" '{mcpServers:{searxng:{type:"http",url:$url}}}' > "${frag}"
-    merge_json "${HOME}/.claude.json" "${frag}"
-    rm -f "${frag}"
 }
 
 install_bridge() {
@@ -223,12 +218,6 @@ register_crawl4ai() {
     fi
     merge_json "${OPENCODE_CFG}" "${frag}"
     rm -f "${frag}"
-
-    frag="$(mktemp)"
-    jq -n --arg bridge "${bridge}" --argjson env "${c4_env}" \
-        '{mcpServers:{crawl4ai:{command:$bridge,args:[],env:$env}}}' > "${frag}"
-    merge_json "${HOME}/.claude.json" "${frag}"
-    rm -f "${frag}"
 }
 
 # Register discovery first; the Crawl4AI bridge is best-effort.
@@ -248,20 +237,17 @@ cat <<'__SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 }
 __SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__
 install_kit_prompt() {
-  local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" claude_paths_yaml="$6" body_file="$7"
+  local name="$1" kind="$2" trigger="$3" desc_yaml="$4" globs_yaml="$5" body_file="$6"
   local oc_rules_dir="$HOME/.config/opencode/rules"
-  local claude_rules_dir="$HOME/.claude/rules"
   if [ "$kind" = "skill" ]; then
     local agy_skill_dir="$kit_plugin_dir/skills/$name"
     local oc_skill_dir="$HOME/.config/opencode/skills/$name"
-    local claude_skill_dir="$HOME/.claude/skills/$name"
-    mkdir -p "$agy_skill_dir" "$oc_skill_dir" "$claude_skill_dir"
+    mkdir -p "$agy_skill_dir" "$oc_skill_dir"
     {
       printf "%s\nname: %s\ndescription: %s\n%s\n\n" "---" "$name" "$desc_yaml" "---"
       cat "$body_file"
     } > "$agy_skill_dir/SKILL.md"
     cp "$agy_skill_dir/SKILL.md" "$oc_skill_dir/SKILL.md"
-    cp "$agy_skill_dir/SKILL.md" "$claude_skill_dir/SKILL.md"
     return 0
   fi
   mkdir -p "$kit_plugin_dir/rules"
@@ -291,15 +277,6 @@ install_kit_prompt() {
       jq --arg p "$oc_rule" '.instructions = (((.instructions // []) + [$p]) | unique)' "$oc_cfg" > "$oc_cfg.tmp"
       mv "$oc_cfg.tmp" "$oc_cfg"
     fi
-  fi
-  if [ "$trigger" = "always_on" ] || { [ "$trigger" = "glob" ] && [ -n "$claude_paths_yaml" ]; }; then
-    mkdir -p "$claude_rules_dir"
-    {
-      if [ -n "$claude_paths_yaml" ]; then
-        printf "%s\npaths:\n%b---\n\n" "---" "$claude_paths_yaml"
-      fi
-      cat "$body_file"
-    } > "$claude_rules_dir/${name}.md"
   fi
 }
 tmp_prompt_body="$(mktemp)"
@@ -366,7 +343,7 @@ Use the `searxng` and `crawl4ai` MCP servers strictly according to their verifie
 - Format user-facing dates cleanly (e.g., `ДД.ММ.ГГГГ`) and distinguish `подтверждено первоисточником` / `подтверждено вторичным источником` / `не подтверждено`.
 - Cite opened pages with URL and access date; never cite an unopened search snippet as page content without marking it `«по данным поиска, страницу не открывал»`.
 __SBX_PROMPT_MCP_RESEARCH__
-install_kit_prompt 'mcp-research' 'rule' 'always_on' '"MCP WEB RESEARCH & SCRAPING GUIDELINES (SearXNG · Crawl4AI)"' '' '' "$tmp_prompt_body"
+install_kit_prompt 'mcp-research' 'rule' 'always_on' '"MCP WEB RESEARCH & SCRAPING GUIDELINES (SearXNG · Crawl4AI)"' '' "$tmp_prompt_body"
 rm -f "$tmp_prompt_body"
 trap - EXIT
 # END GENERATED PROMPTS
