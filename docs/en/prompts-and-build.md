@@ -35,6 +35,7 @@ The build starts from `docker.io/sbx/antigravity:latest`, installs `python3` if 
 `.github/workflows/build-and-publish.yml`:
 - triggers on push to `main`, `v*` tags, manual `workflow_dispatch`, and daily schedule;
 - checks prompt sync (`sync_prompts.py --check`);
+- validates all `kits/*/spec.yaml` and `install`/`startup` shell syntax (`ci/validate_kits.py`);
 - detects upstream image and `antigravity-hakimi` updates;
-- builds and pushes the base image, `:media`, workload kits (`antigravity`, `antigravity-local`), and all mixin kits to GHCR;
+- builds and pushes the base image, `:media`, workload kits (`antigravity`, `antigravity-local`), and all mixin kits to GHCR (fails if any mixin fails);
 - prunes orphaned untagged GHCR versions via `ci/prune_ghcr.py`.

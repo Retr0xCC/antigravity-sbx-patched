@@ -17,7 +17,7 @@ agent: shell
 workspace: .
 
 sandboxOptions:
-  # Base image built with Antigravity CLI and pre-applied QNIX patch
+  # Base image built with Antigravity CLI and pre-applied antigravity-hakimi patch
   template: ghcr.io/retr0xcc/antigravity-sbx-patched:latest
   memory: 8gb
   cpus: 4

@@ -46,6 +46,9 @@ jobs:
       - name: Verify kit markdown prompts are in sync
         run: python3 ./ci/sync_prompts.py --check
 
+      - name: Validate kit specs and lifecycle shell hooks
+        run: python3 ./ci/validate_kits.py
+
       - name: Determine image tags
         id: meta
         run: |
@@ -237,18 +240,25 @@ jobs:
 
       - name: Build and publish Mixin Kits
         if: steps.check.outputs.should_build == 'true'
-        continue-on-error: true
         run: |
           OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          FAILED=()
           for kit in math-labs rpi-edge-node affine-mcp media-operator deep-research deepseek antigravity-shared opencode-shared; do
             echo "==> Building and publishing mixin kit ${kit}..."
-            docker buildx build "./kits/${kit}" \
+            if ! docker buildx build "./kits/${kit}" \
               -f "./kits/${kit}/spec.yaml" \
               --provenance=false \
               --sbom=false \
               -t "ghcr.io/${OWNER_LOWER}/${kit}-kit:latest" \
-              --push || echo "Warning: Could not push ${kit}-kit directly (requires package write permissions)"
+              --push; then
+              echo "::error::Failed to build/push mixin kit ${kit}"
+              FAILED+=("${kit}")
+            fi
           done
+          if [ "${#FAILED[@]}" -gt 0 ]; then
+            echo "::error::Mixin kit build failures: ${FAILED[*]}"
+            exit 1
+          fi
 
   prune-ghcr:
     needs: build-and-push

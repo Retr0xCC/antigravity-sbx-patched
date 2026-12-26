@@ -35,6 +35,7 @@ docker build -t antigravity-sbx-patched:media -f kits/media-operator/Dockerfile 
 Workflow `.github/workflows/build-and-publish.yml`:
 - запускается на push в `main`, теги `v*`, вручную (`workflow_dispatch`) и ежедневно по расписанию;
 - проверяет синхронизацию промптов (`sync_prompts.py --check`);
+- валидирует все `kits/*/spec.yaml` и синтаксис `install`/`startup` хуков (`ci/validate_kits.py`);
 - проверяет обновление upstream-образа и `antigravity-hakimi`;
-- собирает и публикует базовый образ, `:media`, workload-киты (`antigravity`, `antigravity-local`) и все mixin-киты в GHCR;
+- собирает и публикует базовый образ, `:media`, workload-киты (`antigravity`, `antigravity-local`) и все mixin-киты в GHCR (при ошибке любого кита сборка падает);
 - удаляет устаревшие безымянные версии через `ci/prune_ghcr.py`.
