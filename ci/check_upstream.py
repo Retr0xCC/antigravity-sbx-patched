@@ -230,7 +230,7 @@ def write_github_output(path: str | None, values: dict[str, str]):
 
 def main():
     parser = argparse.ArgumentParser(description="Check upstream base image and patcher for updates")
-    parser.add_argument("--base-image", default="docker.io/sbx/antigravity-image:latest")
+    parser.add_argument("--base-image", default="docker.io/sbx/antigravity:latest")
     parser.add_argument("--target-image", default="ghcr.io/retr0xcc/antigravity-sbx-patched:latest")
     parser.add_argument("--patcher-repo", default="https://github.com/cli117/antigravity-hakimi.git")
     parser.add_argument("--patcher-ref", default="main")

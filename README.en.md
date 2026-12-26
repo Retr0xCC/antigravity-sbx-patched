@@ -2,7 +2,7 @@
 
 # Antigravity SBX Patched
 
-> Pre-built hardened **Google Antigravity** container with pre-integrated **antigravity-hakimi** adaptive region-unlock patch, built downstream from official `sbx/antigravity-image:latest`.
+> Pre-built hardened **Google Antigravity** container with pre-integrated **antigravity-hakimi** adaptive region-unlock patch, built downstream from official `sbx/antigravity:latest`.
 
 [![Docker Sandboxes](https://img.shields.io/badge/Docker%20Sandboxes-Supported-blue.svg)](https://docs.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -28,7 +28,7 @@
 Artifacts are automatically published to **GitHub Packages (GHCR)**:
 
 * **Container Images**:
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — latest base image (built from `sbx/antigravity-image:latest`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — latest base image (built from `sbx/antigravity:latest`)
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — media pipeline variant of `:latest` (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
 * **Sandbox Kits (OCI Artifacts)**:
   - `ghcr.io/retr0xcc/antigravity-kit:latest` — strict Internet-Only workload kit
@@ -88,7 +88,7 @@ docker run -it --rm \
 
 ### 1.3. Building the Image Yourself
 
-Downstream build from `sbx/antigravity-image:latest` with strict patch validation (build halts if the patch fails):
+Downstream build from `sbx/antigravity:latest` with strict patch validation (build halts if the patch fails):
 
 ```bash
 # Via build helper (builds base image and media variant)

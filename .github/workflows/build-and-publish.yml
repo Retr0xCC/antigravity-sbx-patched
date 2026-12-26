@@ -14,7 +14,7 @@ on:
       base_image:
         description: 'Upstream Base Image'
         required: true
-        default: 'docker.io/sbx/antigravity-image:latest'
+        default: 'docker.io/sbx/antigravity:latest'
       force_build:
         description: 'Force rebuild even if upstream has not changed'
         type: boolean
@@ -28,7 +28,7 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/antigravity-sbx-patched
-  DEFAULT_BASE_IMAGE: docker.io/sbx/antigravity-image:latest
+  DEFAULT_BASE_IMAGE: docker.io/sbx/antigravity:latest
 
 jobs:
   build-and-push:
@@ -131,7 +131,7 @@ jobs:
           push: true
           provenance: false
           build-args: |
-            BASE_IMAGE=docker.io/sbx/antigravity-image@${{ steps.check.outputs.published_digest }}
+            BASE_IMAGE=docker.io/sbx/antigravity@${{ steps.check.outputs.published_digest }}
             UPSTREAM_DIGEST=${{ steps.check.outputs.published_digest }}
             PATCHER_SHA=${{ steps.check.outputs.published_sha || steps.check.outputs.patcher_sha }}
           tags: ${{ steps.meta.outputs.tags }}

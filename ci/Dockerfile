@@ -1,11 +1,11 @@
 # ========================================================
 # Antigravity SBX Patched - Downstream Build
 # Directly derives from official Docker SBX upstream image:
-# docker.io/sbx/antigravity-image:latest (or custom tag).
+# docker.io/sbx/antigravity:latest (or custom tag).
 # In-place antigravity-hakimi region unlock & lockdown.
 # ========================================================
 
-ARG BASE_IMAGE=docker.io/sbx/antigravity-image:latest
+ARG BASE_IMAGE=docker.io/sbx/antigravity:latest
 
 FROM ${BASE_IMAGE}
 
@@ -18,6 +18,13 @@ USER root
 
 # Apply antigravity-hakimi adaptive region-unlock patch in-place
 RUN set -eux; \
+    if ! command -v python3 >/dev/null 2>&1; then \
+        echo "==> Installing python3 (required by antigravity-hakimi patcher and CDP bridge)..."; \
+        export DEBIAN_FRONTEND=noninteractive; \
+        apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update; \
+        apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends python3; \
+        rm -rf /var/lib/apt/lists/*; \
+    fi; \
     echo "==> Detecting upstream agy CLI version..."; \
     AGY_VERSION="$(/home/agent/.local/bin/agy --version)"; \
     echo "Detected agy version: ${AGY_VERSION}"; \

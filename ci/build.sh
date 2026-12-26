@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-BASE_IMAGE="${1:-docker.io/sbx/antigravity-image:latest}"
+BASE_IMAGE="${1:-docker.io/sbx/antigravity:latest}"
 IMAGE_TAG="${2:-antigravity-sbx-patched:latest}"
 
 echo "==> Building Antigravity SBX Patched image..."

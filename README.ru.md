@@ -2,7 +2,7 @@
 
 # Antigravity SBX Patched
 
-> Готовый образ **Google Antigravity** с предварительно интегрированным адаптивным region-unlock патчем **antigravity-hakimi**, собранный на базе официального upstream-образа `sbx/antigravity-image:latest`.
+> Готовый образ **Google Antigravity** с предварительно интегрированным адаптивным region-unlock патчем **antigravity-hakimi**, собранный на базе официального upstream-образа `sbx/antigravity:latest`.
 
 [![Docker Sandboxes](https://img.shields.io/badge/Docker%20Sandboxes-Supported-blue.svg)](https://docs.docker.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -28,7 +28,7 @@
 Артефакты автоматически публикуются в **GitHub Packages (GHCR)**:
 
 * **Контейнерные образы**:
-  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — актуальный базовый образ (на базе `sbx/antigravity-image:latest`)
+  - `ghcr.io/retr0xcc/antigravity-sbx-patched:latest` — актуальный базовый образ (на базе `sbx/antigravity:latest`)
   - `ghcr.io/retr0xcc/antigravity-sbx-patched:media` / `:media-latest` — медиа-вариант актуального образа (`ffmpeg`, `mkvtoolnix`, `mediainfo`, `jq`)
 * **Sandbox Kits (OCI-артефакты)**:
   - `ghcr.io/retr0xcc/antigravity-kit:latest` — базовый workload-кит (строгий Internet-Only)
@@ -88,7 +88,7 @@ docker run -it --rm \
 
 ### 1.3. Самостоятельная сборка
 
-Сборка происходит downstream из `sbx/antigravity-image:latest` со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
+Сборка происходит downstream из `sbx/antigravity:latest` со строгой проверкой статуса патча (сборка завершится с ошибкой, если патч не применился):
 
 ```bash
 # Через сборочный скрипт (собирает базовый образ и media-версию)
