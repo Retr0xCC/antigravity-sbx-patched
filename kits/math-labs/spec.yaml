@@ -5,21 +5,50 @@ kind: mixin
 displayName: Math Labs & Scientific Computing
 description: Python scientific stack with Jupyter, NumPy, SciPy, Matplotlib, SymPy, and Pandas
 
-version: "1.0.0"
+version: "1.1.0"
 
 capabilities:
   - type: com.docker.sandbox/network-policy@1
     config:
+      install:
+        allow:
+          - "deb.debian.org:80"
+          - "security.debian.org:80"
+          - "dhi.io:80"
+          - "astral.sh:443"
+          - "releases.astral.sh:443"
+          - "github.com:443"
+          - "objects.githubusercontent.com:443"
       runtime:
         allow:
           - "pypi.org"
           - "files.pythonhosted.org"
+          - "github.com"
+          - "objects.githubusercontent.com"
 
   - type: com.docker.sandbox/lifecycle@1
     config:
+      install:
+        - command: |
+            set -eu
+            if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1 || ! command -v gzip >/dev/null 2>&1 || [ ! -r /etc/ssl/certs/ca-certificates.crt ]; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+              apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends curl ca-certificates tar gzip
+              rm -rf /var/lib/apt/lists/*
+            fi
+            if ! command -v uv >/dev/null 2>&1; then
+              curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+            fi
+          user: "0"
+          description: Ensure uv package manager is available on DHI base images
       startup:
         - command: |
             set -e
+            export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
+            if [ -z "${SSL_CERT_FILE:-}" ] && [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+              export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+            fi
             venv="$HOME/.venv"
             if [ ! -x "$venv/bin/python" ]; then
               uv venv --seed "$venv"
