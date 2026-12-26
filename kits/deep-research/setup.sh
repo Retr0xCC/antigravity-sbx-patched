@@ -221,7 +221,7 @@ register_crawl4ai() {
 }
 
 register_browse() {
-    local port raw_tok tok_dir tok_file browse_bin proxy_url proxy_hp proxy_host proxy_port target frag
+    local port raw_tok tok_dir tok_file proxy_script browse_bin frag
     port="$(strip_quotes "${BROWSE_RELAY_PORT:-19988}")"
     case "${port}" in
         ""|0|false|no|off|disabled) log "browse: disabled (BROWSE_RELAY_PORT='${port}')"; return 0 ;;
@@ -231,33 +231,121 @@ register_browse() {
     raw_tok="$(strip_token "${BROWSE_RELAY_TOKEN:-}")"
     tok_dir="${XDG_DATA_HOME:-${HOME}/.local/share}/browse"
     tok_file="${tok_dir}/relay-token"
-    if [ -n "${raw_tok}" ] && [ "${raw_tok}" != "proxy-managed" ]; then
+    if [ "${SBX_CRED_BROWSE_MODE:-none}" != "none" ]; then
+        mkdir -p "${tok_dir}"
+        chmod 0700 "${tok_dir}" 2>/dev/null || true
+        printf '%s\n' "proxy-managed" > "${tok_file}"
+        chmod 0600 "${tok_file}"
+        log "browse: token proxy-managed by SBX credential binding (proxy injects the real value)"
+    elif [ -n "${raw_tok}" ] && [ "${raw_tok}" != "proxy-managed" ]; then
         mkdir -p "${tok_dir}"
         chmod 0700 "${tok_dir}" 2>/dev/null || true
         printf '%s\n' "${raw_tok}" > "${tok_file}"
         chmod 0600 "${tok_file}"
-        log "browse: relay token written to ${tok_file}"
+        log "browse: token configured from environment"
     elif [ ! -s "${tok_file}" ]; then
-        warn "browse: BROWSE_RELAY_TOKEN not set and ${tok_file} missing; pass the host's ~/.local/share/browse/relay-token via .env or mount"
+        warn "browse: BROWSE_RELAY_TOKEN not configured; run with sbx secret 'browse' or pass host ~/.local/share/browse/relay-token via .env/mount"
     fi
 
-    if ! command -v socat >/dev/null 2>&1; then
-        warn "browse: socat unavailable, skipping 127.0.0.1:${port} -> host.docker.internal:${port} bridge"
-    elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "${port}" 2>/dev/null; then
-        proxy_url="${HTTP_PROXY:-${http_proxy:-${HTTPS_PROXY:-${https_proxy:-}}}}"
-        if [ -n "${proxy_url}" ]; then
-            proxy_hp="${proxy_url#*://}"
-            proxy_hp="${proxy_hp#*@}"
-            proxy_hp="${proxy_hp%%/*}"
-            proxy_host="${proxy_hp%:*}"
-            proxy_port="${proxy_hp##*:}"
-            [ "${proxy_host}" != "${proxy_port}" ] || proxy_port=3128
-            target="PROXY:${proxy_host}:host.docker.internal:${port},proxyport=${proxy_port}"
-        else
-            target="TCP:host.docker.internal:${port}"
-        fi
-        nohup socat "TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr" "${target}" </dev/null >"/tmp/sbx-browse-${port}.log" 2>&1 &
-        log "browse: bridged 127.0.0.1:${port} -> host.docker.internal:${port}"
+    mkdir -p "${HOME}/.local/bin"
+    proxy_script="${HOME}/.local/bin/browse-relay-proxy"
+    cat > "${proxy_script}" <<'__BROWSE_RELAY_PROXY__'
+#!/usr/bin/env python3
+"""Forward local 127.0.0.1:<port> HTTP requests to host.docker.internal:<port>
+via HTTP_PROXY (plain absolute-URI HTTP so SBX injects proxy-managed credentials)."""
+import base64
+import http.client
+import http.server
+import os
+import sys
+import urllib.parse
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get("BROWSE_RELAY_PORT", "19988"))
+TARGET_HOST = os.environ.get("BROWSE_RELAY_HOST", "host.docker.internal")
+PROXY_URL = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
+HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length"}
+
+def parse_proxy(url: str):
+    if not url:
+        return None
+    p = urllib.parse.urlsplit(url if "://" in url else f"http://{url}")
+    host = p.hostname
+    port = p.port or 3128
+    auth = None
+    if p.username is not None:
+        raw = f"{urllib.parse.unquote(p.username)}:{urllib.parse.unquote(p.password or '')}"
+        auth = "Basic " + base64.b64encode(raw.encode()).decode()
+    return host, port, auth
+
+PROXY = parse_proxy(PROXY_URL)
+FORCE_SENTINEL = os.environ.get("SBX_CRED_BROWSE_MODE", "none") != "none"
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def _forward(self):
+        ln = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(ln) if ln > 0 else None
+        fwd = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
+        if FORCE_SENTINEL and any(k.lower() == "authorization" for k in fwd):
+            fwd = {k: v for k, v in fwd.items() if k.lower() != "authorization"}
+            fwd["Authorization"] = "Bearer proxy-managed"
+        if body is not None:
+            fwd["Content-Length"] = str(len(body))
+        fwd["Connection"] = "close"
+
+        if PROXY:
+            phost, pport, pauth = PROXY
+            conn = http.client.HTTPConnection(phost, pport, timeout=600)
+            req_target = f"http://{TARGET_HOST}:{PORT}{self.path}"
+            fwd["Host"] = f"{TARGET_HOST}:{PORT}"
+            if pauth:
+                fwd["Proxy-Authorization"] = pauth
+        else:
+            conn = http.client.HTTPConnection(TARGET_HOST, PORT, timeout=600)
+            req_target = self.path
+            fwd["Host"] = f"127.0.0.1:{PORT}"
+
+        try:
+            conn.request(self.command, req_target, body=body, headers=fwd)
+            resp = conn.getresponse()
+            data = resp.read()
+            self.send_response(resp.status, resp.reason)
+            for k, v in resp.getheaders():
+                if k.lower() not in HOP_BY_HOP:
+                    self.send_header(k, v)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(data)
+        except Exception as exc:
+            msg = f"browse-relay-proxy error: {exc}\n".encode()
+            self.send_response(502)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(msg)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(msg)
+        finally:
+            conn.close()
+
+    do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_PATCH = _forward
+
+    def log_message(self, *args):
+        pass
+
+if __name__ == "__main__":
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    srv.serve_forever()
+__BROWSE_RELAY_PROXY__
+    chmod 0755 "${proxy_script}"
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        warn "browse: python3 unavailable, skipping 127.0.0.1:${port} -> host.docker.internal:${port} HTTP bridge"
+    elif ! python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.3); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "${port}" 2>/dev/null; then
+        nohup python3 "${proxy_script}" "${port}" </dev/null >"/tmp/sbx-browse-${port}.log" 2>&1 &
+        log "browse: HTTP relay proxy started on 127.0.0.1:${port} -> host.docker.internal:${port}"
     fi
 
     browse_bin="$(command -v browse 2>/dev/null || true)"
@@ -296,7 +384,7 @@ mkdir -p "$kit_plugin_dir"
 cat <<'__SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__' > "$kit_plugin_dir/plugin.json"
 {
   "name": "deep-research",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Real-browser MCP bridge (browse), local web search (SearXNG MCP), and deep scraping (Crawl4AI) via host.docker.internal"
 }
 __SBX_PROMPT_DEEP_RESEARCH_PLUGIN_JSON__
