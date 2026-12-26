@@ -44,3 +44,6 @@ env:
   SEARXNG_MCP_URL: "${SEARXNG_MCP_URL:-http://host.docker.internal:3000/mcp}"
   CRAWL4AI_URL: "${CRAWL4AI_URL:-http://host.docker.internal:11235}"
   CRAWL4AI_API_TOKEN: "${CRAWL4AI_API_TOKEN:-}"
+  # Host browse relay (see ~/.local/share/browse/relay-token on host)
+  BROWSE_RELAY_PORT: "${BROWSE_RELAY_PORT:-19988}"
+  BROWSE_RELAY_TOKEN: "${BROWSE_RELAY_TOKEN:-}"

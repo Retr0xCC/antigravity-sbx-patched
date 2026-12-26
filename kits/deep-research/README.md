@@ -1,4 +1,4 @@
-# Deep Research Kit (Crawl4AI & SearXNG Local MCP)
+# Deep Research Kit (Browse, SearXNG & Crawl4AI MCP)
 
 [English](#english) | [Русский](#русский)
 
@@ -8,13 +8,14 @@
 ## English
 
 ### Overview
-This mixin Kit connects coding agents (**Antigravity**, **OpenCode**) inside an SBX sandbox to locally self-hosted **SearXNG MCP** (`isokoliuk/mcp-searxng`) and **Crawl4AI** (`unclecode/crawl4ai`) containers running on the host via `host.docker.internal`.
+This mixin Kit connects coding agents (**Antigravity**, **OpenCode**) inside an SBX sandbox to host browser & web-research services via `host.docker.internal`:
 
-* **SearXNG MCP (`searxng`)**: Streamable HTTP MCP server at `http://host.docker.internal:3000/mcp`; OpenCode v2 registers it with `oauth: false`.
-* **Crawl4AI (`crawl4ai`)**: Registered via `~/.local/bin/crawl4ai-mcp-bridge` pointing to `http://host.docker.internal:11235/mcp/sse` with optional `Authorization: Bearer <CRAWL4AI_API_TOKEN>` authentication. The bridge uses `mcp-remote` and falls back to `npx -y mcp-remote`.
-* **Node.js/npm**: Ensured by the kit's lifecycle `install` hook (Debian `nodejs`/`npm`), so the startup hook no longer depends on a preinstalled Node runtime. `mcp-remote` and `undici` installation is best-effort; the startup hook does not fail because of it. The bridge runs `mcp-remote` with a small undici preload so Node 20's `fetch` honors the SBX HTTP proxy; this is required for proxy-managed credentials.
-* **OpenCode v1/v2**: Detected with `opencode --version`. v2 writes `mcp.servers.*` (`oauth:false` for SearXNG, `protocol:"legacy"` for Crawl4AI, command array, `{env:CRAWL4AI_API_TOKEN}`); v1 keeps the direct `mcp.*` form. Both merges preserve `mcp-gateway`.
-* **Network**: runtime allows `"*"` (public Internet) plus the local MCP ports, and denies `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10` (omitting `*.internal` so `host.docker.internal` works cleanly). SBX deny-wins cannot limit `host.docker.internal` to only 3000/11235 together with `"*"`, so the host gateway is reachable on all ports. Use the MCP gateway or remove `"*"` for strict host-port isolation.
+* **Browse (`browse`, PRIMARY)**: Bridges `127.0.0.1:${BROWSE_RELAY_PORT:-19988}` to the host's `browse` relay (paired with your real Chromium extension) and authenticates using `BROWSE_RELAY_TOKEN` (from the host's `~/.local/share/browse/relay-token`). Preferred over `/browser` (`chrome_devtools`) for live pages, logged-in sessions, UI actions, screenshots, and login/2FA handoffs.
+* **SearXNG MCP (`searxng`)**: Streamable HTTP MCP server at `http://host.docker.internal:3000/mcp`; OpenCode v2 registers it with `oauth: false`. Used for search discovery, `web_url_read`, and `reverse_image_search`.
+* **Crawl4AI (`crawl4ai`)**: Registered via `~/.local/bin/crawl4ai-mcp-bridge` pointing to `http://host.docker.internal:11235/mcp/sse` with optional `Authorization: Bearer <CRAWL4AI_API_TOKEN>` authentication. Used for heavy/deep clean-Markdown extraction (`md`, `pdf`, `screenshot`). The bridge uses `mcp-remote` and falls back to `npx -y mcp-remote`.
+* **Runtimes**: The kit's lifecycle `install` hook ensures Debian `nodejs`/`npm`, `socat`, `curl`, and the `browse` CLI (best effort). `mcp-remote` and `undici` installation is best-effort. The Crawl4AI bridge runs `mcp-remote` with a small undici preload so Node 20's `fetch` honors the SBX HTTP proxy; this is required for proxy-managed credentials.
+* **OpenCode v1/v2**: Detected with `opencode --version`. v2 writes `mcp.servers.*` (`oauth:false` for SearXNG, `protocol:"legacy"` for Crawl4AI and Browse, command array, `{env:CRAWL4AI_API_TOKEN}`, `--tools execute` for Browse); v1 keeps the direct `mcp.*` form. Both merges preserve `mcp-gateway`.
+* **Network**: runtime allows `"*"` (public Internet) plus the local MCP ports (`3000`, `11235`, `19988`), and denies `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10` (omitting `*.internal` so `host.docker.internal` works cleanly). SBX deny-wins cannot limit `host.docker.internal` to only 3000/11235/19988 together with `"*"`, so the host gateway is reachable on all ports. Use the MCP gateway or remove `"*"` for strict host-port isolation.
 
 ### 1. Expose Host Ports (Localhost-Only)
 In your host `docker-compose.yml`, bind the container ports to `127.0.0.1` so the SBX host egress proxy (`host.docker.internal`) can reach them without exposing services to your LAN:
@@ -70,6 +71,8 @@ sbx run opencode . --kit ./kits/deep-research -e CRAWL4AI_API_TOKEN=...
 | `SEARXNG_MCP_URL` | `http://host.docker.internal:3000/mcp` | Streamable HTTP endpoint for `mcp-searxng` |
 | `CRAWL4AI_URL` | `http://host.docker.internal:11235` | Base URL for Crawl4AI (`/mcp/sse`, `/crawl`, `/md`) |
 | `CRAWL4AI_API_TOKEN` | `""` | Bearer token (`CRAWL4AI_SECRET_TOKEN` is also accepted as fallback) |
+| `BROWSE_RELAY_PORT` | `19988` | Host `browse` relay port bridged via `socat` (`0`/`off` disables bridge) |
+| `BROWSE_RELAY_TOKEN` | `""` | Copy of host `~/.local/share/browse/relay-token` (or mount that file directly) |
 
 > [!NOTE]
 > **Token injection.** The kit declares an optional `credential@1` for service `crawl4ai`. If you create a host credential binding (interactive `sbx run`, or `~/.config/sbx/credentials.yaml`), SBX injects `Authorization: Bearer ...` at the proxy for `host.docker.internal:11235` and `localhost:11235`; the sandbox environment then contains the `proxy-managed` sentinel; the bridge forwards it, and a small undici preload forces `mcp-remote` through the SBX HTTP proxy, which replaces the sentinel with the real token. Without a binding, pass `CRAWL4AI_API_TOKEN` via `.env`/`-e` and the bridge forwards it. OpenCode v2 stores `{env:CRAWL4AI_API_TOKEN}` instead of the literal token. If neither is configured, Crawl4AI answers `401` and `crawl4ai` shows as failed, while `searxng` and `mcp-gateway` keep working.
@@ -95,13 +98,14 @@ Custom `.md` guidelines in `kits/deep-research/prompts/` (starting with `prompts
 ## Русский
 
 ### Обзор
-Данный mixin-кит подключает агентов (**Antigravity**, **OpenCode**) внутри песочницы SBX к локально запущенным на хосте контейнерам **SearXNG MCP** (`isokoliuk/mcp-searxng`) и **Crawl4AI** (`unclecode/crawl4ai`) через `host.docker.internal`.
+Данный mixin-кит подключает агентов (**Antigravity**, **OpenCode**) внутри песочницы SBX к хостовым сервисам браузера и веб-исследования через `host.docker.internal`:
 
-* **SearXNG MCP (`searxng`)**: Streamable HTTP MCP-сервер по адресу `http://host.docker.internal:3000/mcp`; OpenCode v2 регистрирует его с `oauth: false`.
-* **Crawl4AI (`crawl4ai`)**: Регистрируется через локальный stdio-мост `~/.local/bin/crawl4ai-mcp-bridge` к SSE-эндпоинту `http://host.docker.internal:11235/mcp/sse` с передачей `Authorization: Bearer <CRAWL4AI_API_TOKEN>` (если задан токен). Мост использует `mcp-remote` и переходит на `npx -y mcp-remote`, если глобальный бинарник недоступен.
-* **Node.js/npm**: Ставятся lifecycle-хуком `install` (Debian `nodejs`/`npm`), поэтому startup-хук больше не зависит от предустановленного Node. Установка `mcp-remote` и `undici` выполняется best-effort и не роняет startup. Мост запускает `mcp-remote` с небольшим undici-preload: в Node 20 глобальный `fetch` не читает `HTTP_PROXY`, поэтому preload через `EnvHttpProxyAgent` направляет его в прокси SBX — без этого `proxy-managed` credentials не подставляются.
-* **OpenCode v1/v2**: Определяется через `opencode --version`. v2 пишет `mcp.servers.*` (`oauth:false` для SearXNG, `protocol:"legacy"` для Crawl4AI, команда массивом, `{env:CRAWL4AI_API_TOKEN}`); v1 сохраняет прямой `mcp.*`. Оба варианта сохраняют `mcp-gateway`.
-* **Сеть**: runtime разрешает `"*"` (публичный интернет) и локальные MCP-порты, а также добавляет deny для `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7` и `fe80::/10` (без `*.internal`, чтобы `host.docker.internal` оставался доступен). Из-за deny-wins в SBX нельзя ограничить `host.docker.internal` только портами 3000/11235 вместе с `"*"`, поэтому host gateway доступен на всех портах. Для строгой изоляции используйте MCP gateway или уберите `"*"`.
+* **Browse (`browse`, ПРИОРИТЕТ)**: Пробрасывает `127.0.0.1:${BROWSE_RELAY_PORT:-19988}` на хостовый relay `browse` (спаренный с расширением в вашем реальном Chromium) и авторизуется через `BROWSE_RELAY_TOKEN` (из хостового `~/.local/share/browse/relay-token`). Используется вместо `/browser` (`chrome_devtools`) для живых страниц, залогиненных сессий, UI-действий, скриншотов и handoff на логин/2FA.
+* **SearXNG MCP (`searxng`)**: Streamable HTTP MCP-сервер по адресу `http://host.docker.internal:3000/mcp`; OpenCode v2 регистрирует его с `oauth: false`. Поиск, `web_url_read` и `reverse_image_search`.
+* **Crawl4AI (`crawl4ai`)**: Регистрируется через локальный stdio-мост `~/.local/bin/crawl4ai-mcp-bridge` к SSE-эндпоинту `http://host.docker.internal:11235/mcp/sse` с передачей `Authorization: Bearer <CRAWL4AI_API_TOKEN>` (если задан токен). Для тяжёлого/глубокого извлечения чистого Markdown (`md`, `pdf`, `screenshot`). Мост использует `mcp-remote` и переходит на `npx -y mcp-remote`, если глобальный бинарник недоступен.
+* **Рантаймы**: Lifecycle-хук `install` гарантирует наличие Debian `nodejs`/`npm`, `socat`, `curl` и бинарника `browse` (best-effort). Установка `mcp-remote` и `undici` выполняется best-effort и не роняет startup. Мост Crawl4AI запускает `mcp-remote` с undici-preload для прокси SBX.
+* **OpenCode v1/v2**: Определяется через `opencode --version`. v2 пишет `mcp.servers.*` (`oauth:false` для SearXNG, `protocol:"legacy"` для Crawl4AI и Browse, команда массивом, `{env:CRAWL4AI_API_TOKEN}`, `--tools execute` для Browse); v1 сохраняет прямой `mcp.*`. Оба варианта сохраняют `mcp-gateway`.
+* **Сеть**: runtime разрешает `"*"` (публичный интернет) и локальные MCP-порты (`3000`, `11235`, `19988`), а также добавляет deny для `*.local`, `*.lan`, `*.home.arpa`, RFC1918, `169.254.0.0/16`, `fc00::/7` и `fe80::/10` (без `*.internal`, чтобы `host.docker.internal` оставался доступен). Из-за deny-wins в SBX нельзя ограничить `host.docker.internal` только портами 3000/11235/19988 вместе с `"*"`, поэтому host gateway доступен на всех портах. Для строгой изоляции используйте MCP gateway или уберите `"*"`.
 
 ### 1. Публикация портов в `docker-compose.yml` (только localhost)
 В вашем `docker-compose.yml` на хосте пробросьте порты строго на `127.0.0.1` — так прокси песочницы (`host.docker.internal`) сможет к ним обращаться, но сервисы останутся закрытыми для локальной сети:
@@ -157,6 +161,8 @@ sbx run opencode . --kit ./kits/deep-research -e CRAWL4AI_API_TOKEN=...
 | `SEARXNG_MCP_URL` | `http://host.docker.internal:3000/mcp` | Streamable HTTP эндпоинт `mcp-searxng` |
 | `CRAWL4AI_URL` | `http://host.docker.internal:11235` | Базовый URL Crawl4AI (`/mcp/sse`, `/crawl`, `/md`) |
 | `CRAWL4AI_API_TOKEN` | `""` | Bearer-токен (также поддерживается `CRAWL4AI_SECRET_TOKEN`) |
+| `BROWSE_RELAY_PORT` | `19988` | Порт хостового relay `browse` для `socat`-моста (`0`/`off` выключает мост) |
+| `BROWSE_RELAY_TOKEN` | `""` | Значение из хостового `~/.local/share/browse/relay-token` (или примонтируйте файл) |
 
 > [!NOTE]
 > **Инъекция токена.** Кит объявляет опциональный `credential@1` для сервиса `crawl4ai`. Если создать host credential binding (интерактивный `sbx run` или `~/.config/sbx/credentials.yaml`), SBX инжектирует `Authorization: Bearer ...` на прокси для `host.docker.internal:11235` и `localhost:11235`; в окружении песочницы появляется sentinel `proxy-managed`; мост пересылает его, а небольшой undici-preload заставляет `mcp-remote` использовать HTTP-прокси SBX, который заменяет sentinel реальным токеном. Без binding передайте `CRAWL4AI_API_TOKEN` через `.env`/`-e` — мост перешлёт его сам. OpenCode v2 хранит `{env:CRAWL4AI_API_TOKEN}` вместо литерального токена. Если не настроен ни один вариант, Crawl4AI отвечает `401`, `crawl4ai` показывается как failed, а `searxng` и `mcp-gateway` продолжают работать.
