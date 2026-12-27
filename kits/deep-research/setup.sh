@@ -263,7 +263,7 @@ import urllib.parse
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get("BROWSE_RELAY_PORT", "19988"))
 TARGET_HOST = os.environ.get("BROWSE_RELAY_HOST", "host.docker.internal")
 PROXY_URL = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or ""
-HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length"}
+HOP_BY_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length", "opencode-browser-client-pid"}
 
 def parse_proxy(url: str):
     if not url:
